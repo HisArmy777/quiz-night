@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz Night</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <button class="btn small left" data-go="library">All games</button>
+  <h1 class="brand"><span id="gameTitle"></span><small id="boardLeft"></small></h1>
+  <nav class="nav">
+    <button class="btn small" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
+    <button class="btn small" id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+    <button class="btn small" id="navBoard" data-go="board">Board</button>
+    <button class="btn small" id="navFinal" data-go="final">Final round</button>
+  </nav>
+</header>
+
+<main>
+  <!-- LIBRARY -->
+  <section id="screen-library" class="screen">
+    <div class="library">
+      <h1 class="logo">Quiz Night</h1>
+      <p class="tagline">Pick a game to play.</p>
+      <button class="resume" id="resumeBtn" hidden></button>
+      <button class="link end-game" id="endGameBtn" hidden>End this game</button>
+      <input id="search" class="search" type="search" placeholder="Search games" aria-label="Search games">
+      <div id="gameList"></div>
+    </div>
+  </section>
+
+  <!-- TEAMS -->
+  <section id="screen-teams" class="screen">
+    <div class="panel">
+      <button class="link back" data-go="library">← Pick a different game</button>
+      <p class="eyebrow" id="teamsGame"></p>
+      <h2>Who's playing?</h2>
+      <ul id="teamList" class="team-list"></ul>
+      <form id="addTeamForm" class="add-team">
+        <input id="newTeamName" type="text" maxlength="20" placeholder="Add a team" aria-label="New team name">
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <button class="btn primary big" id="startBtn">Start</button>
+    </div>
+  </section>
+
+  <!-- BOARD -->
+  <section id="screen-board" class="screen">
+    <div id="board" class="board" aria-label="Question board"></div>
+    <div id="cleared" class="cleared" hidden>Every question has been played. <button class="btn primary" data-go="final">Start the final round</button></div>
+  </section>
+
+  <!-- FINAL ROUND -->
+  <section id="screen-final" class="screen">
+    <div class="panel wide center">
+      <p class="eyebrow">Final round</p>
+      <h2 id="finalCategory" class="final-cat"></h2>
+      <div id="finalStage"></div>
+    </div>
+  </section>
+
+  <!-- END -->
+  <section id="screen-end" class="screen">
+    <div class="panel center">
+      <p class="eyebrow">Game over</p>
+      <h2 id="winnerText" class="winner"></h2>
+      <ol id="standings" class="standings"></ol>
+      <div class="row center">
+        <button class="btn" data-go="board">Back to board</button>
+        <button class="btn primary" data-go="library">Pick another game</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer id="scoreboard" class="scoreboard" aria-label="Scores"></footer>
+
+<!-- Clue -->
+<div id="clueModal" class="modal clue" hidden>
+  <div class="clue-timer" id="clueBar"></div>
+  <div class="clue-card" role="dialog" aria-modal="true" aria-labelledby="clueMeta">
+    <div class="clue-head">
+      <span id="clueMeta" class="eyebrow"></span>
+      <span id="clueTime" class="clue-time" aria-hidden="true"></span>
+      <button class="link" id="closeClueBtn">Back to board</button>
+    </div>
+    <p id="clueQuestion" class="clue-question"></p>
+    <div class="clue-foot">
+      <p id="clueAnswer" class="clue-answer" hidden></p>
+      <button class="btn primary big" id="revealBtn">Reveal answer</button>
+      <div id="awardRows" class="award-rows"></div>
+      <button class="btn primary big" id="doneBtn" hidden>Back to board</button>
+      <p class="keys" id="keysHint">Space reveals the answer · Esc goes back</p>
+    </div>
+  </div>
+</div>
+
+<!-- In-page dialog (alert/confirm are blocked in some frames) -->
+<div id="dialog" class="modal" hidden>
+  <div class="dialog-card" role="dialog" aria-modal="true">
+    <p id="dialogText"></p>
+    <input id="dialogInput" type="text" hidden>
+    <div class="row end">
+      <button class="btn" id="dialogCancel">Cancel</button>
+      <button class="btn primary" id="dialogOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<script src="games/library.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
