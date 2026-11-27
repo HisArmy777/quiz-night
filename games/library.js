@@ -17,6 +17,7 @@ window.GAME_FILES = [
   "food-and-drink.js", "food-and-drink-2.js", "food-and-drink-3.js", "food-and-drink-4.js",
   "tv-and-cartoons.js", "tv-and-cartoons-2.js", "tv-and-cartoons-3.js", "tv-and-cartoons-4.js",
   "science-and-nature.js", "science-and-nature-2.js", "science-and-nature-3.js", "science-and-nature-4.js",
+  "history.js", "history-2.js", "history-3.js", "history-4.js",
 ];
 
 // Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
