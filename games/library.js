@@ -13,6 +13,7 @@ window.GAME_FILES = [
   "geography-2.js",
   "movie-night-2.js",
   "music.js", "music-2.js", "music-3.js", "music-4.js",
+  "sports.js", "sports-2.js", "sports-3.js", "sports-4.js",
 ];
 
 // Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
