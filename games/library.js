@@ -20,6 +20,7 @@ window.GAME_FILES = [
   "history.js", "history-2.js", "history-3.js", "history-4.js",
   "video-games.js", "video-games-2.js", "video-games-3.js", "video-games-4.js",
   "kids-night.js", "kids-night-2.js", "kids-night-3.js", "kids-night-4.js",
+  "throwback.js", "throwback-2.js", "throwback-3.js", "throwback-4.js",
 ];
 
 // Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
