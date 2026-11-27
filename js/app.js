@@ -12,7 +12,7 @@
   const STORE_KEY = "quizboard.v2";
   const COLORS = ["#ff5a5f", "#3ddc97", "#4ec9ff", "#c77dff", "#ff9f43", "#ff8fab", "#9be564", "#f4f6ff"];
   const DEFAULT_VALUES = [100, 200, 300, 400, 500];
-  const THEMES = ["Bible", "Geography", "Movies", "General"];
+  const THEMES = ["Bible", "Geography", "Movies", "Music", "Sports", "Food & Drink", "TV & Cartoons", "Science & Nature", "History", "Video Games", "Kids' Night", "Throwback", "Medical & EMT", "General"];
   const IS_TV = new URLSearchParams(location.search).has("tv");
   const chan = "BroadcastChannel" in window ? new BroadcastChannel("quiznight") : null;
   const $ = (s) => document.querySelector(s);
@@ -49,6 +49,7 @@
     const s = document.createElement("script"); s.src = src; s.onload = s.onerror = res; document.head.appendChild(s);
   })));
   const themeOf = (game) => {
+    if (THEMES.includes(game.tag)) return game.tag;
     const s = `${game.tag || ""} ${game.theme || ""} ${game.title || ""}`;
     return /bible/i.test(s) ? "Bible" : /geograph/i.test(s) ? "Geography" : /movie/i.test(s) ? "Movies" : "General";
   };
