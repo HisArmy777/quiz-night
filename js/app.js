@@ -1,50 +1,120 @@
 /* Quiz Night: main app.
- * Plain JS, no build step. Games live in games/*.js and are listed in games/library.js.
+ * Plain JS, no build step.
+ *  - Games live in games/*.js (QuizGames.add) and are listed in games/library.js.
+ *  - Extra bank categories live in bank/*.js (QuizBank.category / QuizBank.final), listed in BANK_FILES.
+ *  - Every category of every game is also in the category bank, so it can be used on its own.
  * Scores are COMPUTED (never stored) from:
  *   team.adjust (manual fix)  +  clue marks (+1 / -1 x clue value)  +  final result (+/- wager)
+ * Two windows: the host window (answers visible) and an optional TV window (?tv) that only mirrors,
+ * kept in sync with BroadcastChannel. The TV window never saves or accepts input.
  */
 {
   const STORE_KEY = "quizboard.v2";
   const COLORS = ["#ff5a5f", "#3ddc97", "#4ec9ff", "#c77dff", "#ff9f43", "#ff8fab", "#9be564", "#f4f6ff"];
   const DEFAULT_VALUES = [100, 200, 300, 400, 500];
+  const THEMES = ["Bible", "Geography", "Movies", "General"];
+  const IS_TV = new URLSearchParams(location.search).has("tv");
+  const chan = "BroadcastChannel" in window ? new BroadcastChannel("quiznight") : null;
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const uid = () => Math.random().toString(36).slice(2, 9);
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (IS_TV) document.body.classList.add("tv");
 
-  /* ---------- Game library ---------- */
-  // Each games/*.js file calls QuizGames.add({...}). Files are listed in games/library.js.
-  const GAMES = [];
-  window.QuizGames = { add: (g) => GAMES.push(g) };
-  function loadGameFiles() {
-    const files = window.GAME_FILES || [];
-    return Promise.all(files.map((f) => new Promise((res) => {
-      const s = document.createElement("script");
-      s.src = "games/" + f; s.onload = s.onerror = res;
-      document.head.appendChild(s);
-    })));
+  /* ---------- Game modes ----------
+   * To add a mode: push an object here. nextTurn() decides whose turn it is after a fresh question closes.
+   * hint() is the line shown to the room on the clue screen. */
+  const MODES = [
+    {
+      id: "classic", name: "Classic",
+      blurb: "Like the TV show. The team whose turn it is picks a question and answers first. If they miss, the other teams can steal. Whoever gets it right picks next.",
+      hint: (t) => `${t.name} answers first. Miss it and anyone can steal.`,
+      nextTurn: ({ correctId, current }) => correctId || current,
+    },
+    {
+      id: "turns", name: "Take turns",
+      blurb: "Teams pick questions one after another, in order. The host can mark any team right or wrong on any question: right adds the points, wrong takes them away.",
+      hint: (t) => `${t.name}'s question.`,
+      nextTurn: ({ current, teams }) => { const i = teams.findIndex((t) => t.id === current); return teams[(i + 1) % teams.length]?.id; },
+    },
+  ];
+
+  /* ---------- Content: games + category bank ---------- */
+  const GAMES = [], EXTRA_CATS = [], EXTRA_FINALS = [];
+  window.QuizGames = { add: (game) => GAMES.push(game) };
+  window.QuizBank = { category: (c) => EXTRA_CATS.push(c), final: (f) => EXTRA_FINALS.push(f) };
+  const loadScripts = (paths) => Promise.all(paths.map((src) => new Promise((res) => {
+    const s = document.createElement("script"); s.src = src; s.onload = s.onerror = res; document.head.appendChild(s);
+  })));
+  const themeOf = (game) => {
+    const s = `${game.tag || ""} ${game.theme || ""} ${game.title || ""}`;
+    return /bible/i.test(s) ? "Bible" : /geograph/i.test(s) ? "Geography" : /movie/i.test(s) ? "Movies" : "General";
+  };
+  let BANK = [], FINALS = [];
+  function buildBank() {
+    BANK = []; FINALS = [];
+    GAMES.forEach((game) => {
+      const theme = themeOf(game);
+      (game.categories || []).forEach((c) => BANK.push({ id: `${game.title}/${c.name}`, name: c.name, theme, clues: c.clues, from: game.title }));
+      if (game.final) FINALS.push({ id: `${game.title}/final`, theme, ...game.final });
+    });
+    EXTRA_CATS.forEach((c) => BANK.push({ id: `bank/${c.name}`, name: c.name, theme: THEMES.includes(c.theme) ? c.theme : "General", clues: c.clues, from: "Category bank" }));
+    EXTRA_FINALS.forEach((f, i) => FINALS.push({ id: `bank/final/${i}`, theme: THEMES.includes(f.theme) ? f.theme : "General", ...f }));
+    BANK.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  // Up to n categories with no repeated names, picked at random.
+  function pickDistinct(pool, n) {
+    const out = [], seen = new Set();
+    for (const c of shuffle([...pool])) {
+      const k = c.name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(c);
+      if (out.length === n) break;
+    }
+    return out;
+  }
+  const randomFinal = (theme) => {
+    const pool = theme ? FINALS.filter((f) => f.theme === theme) : FINALS;
+    const list = pool.length ? pool : FINALS;
+    return list[Math.floor(Math.random() * list.length)];
+  };
+  function randomGame(theme) {
+    const cats = pickDistinct(theme ? BANK.filter((c) => c.theme === theme) : BANK, 5);
+    if (cats.length < 5) return null;
+    return { title: theme ? `Random ${theme} game` : "Random game", categories: cats.map((c) => ({ name: c.name, clues: c.clues })), final: randomFinal(theme) };
   }
 
   /* ---------- State ---------- */
-  function boardFromGame(g) {
-    const values = (g.values && g.values.length ? g.values : DEFAULT_VALUES).map(Number);
+  function boardFromGame(game) {
+    const values = (game.values && game.values.length ? game.values : DEFAULT_VALUES).map(Number);
     return {
-      title: g.title, values,
-      categories: (g.categories || []).map((c) => ({
+      title: game.title, values,
+      categories: (game.categories || []).map((c) => ({
         name: c.name || "",
         clues: values.map((_, i) => ({ q: c.clues?.[i]?.q || "", a: c.clues?.[i]?.a || "", used: false, marks: {} })),
       })),
-      final: { category: g.final?.category || "", q: g.final?.q || "", a: g.final?.a || "", step: "category", wagers: {}, results: {} },
+      final: { category: game.final?.category || "", q: game.final?.q || "", a: game.final?.a || "", step: "category", wagers: {}, results: {} },
     };
   }
   const defaultTeams = () => ["Team 1", "Team 2"].map((name, i) => ({ id: uid(), name, color: COLORS[i], adjust: 0 }));
 
   let state;
   try { state = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
-  if (!state || !Array.isArray(state.teams)) state = { screen: "library", teams: defaultTeams(), game: null };
+  if (!state || !Array.isArray(state.teams)) state = { screen: "title", teams: defaultTeams(), game: null };
+  if (!MODES.some((m) => m.id === state.mode)) state.mode = "classic";
+  // Live UI that both windows need to agree on (not saved).
+  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null };
+  let tvOpen = false;
   const undoStack = [];
 
-  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {} }
+  function save() {
+    if (IS_TV) return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+    sync();
+  }
+  function sync() { if (chan && !IS_TV) chan.postMessage({ state, ui }); }
   function checkpoint() { undoStack.push(JSON.stringify(state)); if (undoStack.length > 60) undoStack.shift(); }
   function undo() {
     const prev = undoStack.pop();
@@ -54,6 +124,8 @@
     save(); renderScores(); go(screen);
   }
   const g = () => state.game;
+  const mode = () => MODES.find((m) => m.id === state.mode) || MODES[0];
+  const turnTeam = () => state.teams.find((t) => t.id === state.turn) || state.teams[0];
   const playedCount = () => g() ? g().categories.reduce((n, c) => n + c.clues.filter((x) => x.used).length, 0) : 0;
 
   /* ---------- Scoring ---------- */
@@ -92,18 +164,30 @@
   }
 
   /* ---------- Navigation ---------- */
+  const PRE_GAME = ["title", "modes", "library", "builder"];
   function go(screen) {
-    if (!g() && screen !== "library") screen = "library";
-    state.screen = screen; save();
+    if (!g() && !PRE_GAME.includes(screen)) screen = "library";
+    state.screen = screen;
     $$(".screen").forEach((s) => s.classList.toggle("on", s.id === "screen-" + screen));
-    $("#topbar").hidden = screen === "library" || screen === "teams";
+    $("#topbar").hidden = PRE_GAME.includes(screen) || screen === "teams";
     $("#scoreboard").hidden = !["board", "final"].includes(screen);
     $("#gameTitle").textContent = g()?.title || "";
     $("#navBoard").hidden = screen === "board";
     $("#navFinal").hidden = screen === "final" || screen === "end";
     $("#boardLeft").textContent = "";
-    document.title = g() && screen !== "library" ? g().title + " · Quiz Night" : "Quiz Night";
-    ({ library: renderLibrary, teams: renderTeams, board: renderBoard, final: renderFinal, end: renderEnd })[screen]?.();
+    document.title = g() && !PRE_GAME.includes(screen) ? g().title + " · Quiz Night" : "Quiz Night";
+    ({ modes: renderModes, library: renderLibrary, builder: renderBuilder, teams: renderTeams, board: renderBoard, final: renderFinal, end: renderEnd })[screen]?.();
+    renderScores();
+    save();
+  }
+
+  /* ---------- Modes ---------- */
+  function renderModes() {
+    $("#modeList").innerHTML = MODES.map((m) => `
+      <button class="mode-card${m.id === state.mode ? " current" : ""}" data-mode="${esc(m.id)}">
+        <span class="mode-name">${esc(m.name)}</span>
+        <span class="mode-blurb">${esc(m.blurb)}</span>
+      </button>`).join("");
   }
 
   /* ---------- Library ---------- */
@@ -113,6 +197,9 @@
     resume.hidden = !inProgress;
     $("#endGameBtn").hidden = !inProgress;
     if (inProgress) resume.innerHTML = `<span><strong>Continue</strong> ${esc(g().title)}</span><span class="muted">${playedCount()} of ${g().categories.length * g().values.length} played</span>`;
+    $("#modeBack").textContent = `← Mode: ${mode().name}`;
+    $("#randomChips").innerHTML = [["", "Any theme"], ...THEMES.map((t) => [t, t])]
+      .map(([t, label]) => `<button class="chip" data-random="${esc(t)}">${esc(label)}</button>`).join("");
 
     const q = $("#search").value.trim().toLowerCase();
     const list = GAMES
@@ -132,23 +219,114 @@
     });
     $("#gameList").innerHTML = html || `<p class="empty">${GAMES.length ? "No games match that search." : "No games yet."}</p>`;
   }
-  async function pickGame(i) {
-    const game = GAMES[i];
+  async function startGame(game) {
+    if (!game) return;
     if (g() && playedCount() > 0 && !(await ask(`Start "${game.title}"? This ends the game in progress.`, { ok: "Start" }))) return;
     checkpoint();
     state.game = boardFromGame(game);
+    state.turn = null;
     state.teams.forEach((t) => (t.adjust = 0));
-    save(); renderScores(); go("teams");
+    go("teams");
+  }
+
+  /* ---------- Build my own ---------- */
+  const build = { picks: [], theme: "", final: "random" };
+  function renderBuilder() {
+    $("#bankThemes").innerHTML = [["", "All"], ...THEMES.map((t) => [t, t])]
+      .map(([t, label]) => `<button class="chip${build.theme === t ? " on" : ""}" data-bank-theme="${esc(t)}">${esc(label)}</button>`).join("");
+    renderBankList();
+    renderPicks();
+    $("#finalSelect").innerHTML = `<option value="random">Random final question</option>` +
+      FINALS.map((f) => `<option value="${esc(f.id)}"${build.final === f.id ? " selected" : ""}>${esc(f.theme)}: ${esc(f.category)}</option>`).join("");
+  }
+  function renderBankList() {
+    const q = $("#bankSearch").value.trim().toLowerCase();
+    const list = BANK.filter((c) => (!build.theme || c.theme === build.theme) &&
+      (!q || `${c.name} ${c.theme} ${c.clues.map((x) => x.q).join(" ")}`.toLowerCase().includes(q)));
+    const pickedNames = new Set(build.picks.map((id) => BANK.find((c) => c.id === id)?.name.toLowerCase()));
+    $("#bankList").innerHTML = list.map((c) => {
+      const picked = build.picks.includes(c.id), clash = !picked && pickedNames.has(c.name.toLowerCase());
+      const full = build.picks.length >= 5;
+      return `<button class="bank-row${picked ? " picked" : ""}" data-bank="${esc(c.id)}" ${!picked && (full || clash) ? "disabled" : ""}>
+        <span class="bank-name">${esc(c.name)} <span class="bank-theme">${esc(c.theme)}</span></span>
+        <span class="bank-sample">${esc(c.clues[0]?.q || "")}</span>
+      </button>`;
+    }).join("") || `<p class="empty">No categories match.</p>`;
+  }
+  function renderPicks() {
+    const cats = build.picks.map((id) => BANK.find((c) => c.id === id)).filter(Boolean);
+    $("#pickCount").textContent = `${cats.length} of 5`;
+    $("#pickList").innerHTML = Array.from({ length: 5 }, (_, i) => cats[i]
+      ? `<li class="pick"><span>${esc(cats[i].name)}</span><button class="link" data-unpick="${esc(cats[i].id)}" aria-label="Remove ${esc(cats[i].name)}">✕</button></li>`
+      : `<li class="pick empty-slot">Pick a category</li>`).join("");
+    $("#buildStart").disabled = cats.length < 5;
+  }
+  function buildGame() {
+    const cats = build.picks.map((id) => BANK.find((c) => c.id === id)).filter(Boolean);
+    if (cats.length < 5) return null;
+    const final = build.final === "random" ? randomFinal("") : FINALS.find((f) => f.id === build.final);
+    return { title: $("#buildTitle").value.trim() || "My game", categories: cats.map((c) => ({ name: c.name, clues: c.clues })), final };
   }
 
   /* ---------- Teams ---------- */
   function renderTeams() {
-    $("#teamsGame").textContent = g().title;
+    $("#teamsGame").textContent = `${g().title}, ${mode().name} mode`;
     $("#teamList").innerHTML = state.teams.map((t) => `
       <li data-id="${esc(t.id)}" style="--c:${esc(t.color)}">
         <input type="text" value="${esc(t.name)}" maxlength="20" aria-label="Team name">
         <button class="link" data-act="remove" aria-label="Remove ${esc(t.name)}">✕</button>
       </li>`).join("");
+  }
+
+  /* ---------- Wheel: who goes first ---------- */
+  function wedge(i, n) {
+    const s = 360 / n, a0 = (i * s * Math.PI) / 180, a1 = ((i + 1) * s * Math.PI) / 180;
+    const p = (a) => `${(92 * Math.sin(a)).toFixed(2)} ${(-92 * Math.cos(a)).toFixed(2)}`;
+    return n === 1 ? `M0 -92 A92 92 0 1 1 -0.01 -92 Z` : `M0 0 L${p(a0)} A92 92 0 ${s > 180 ? 1 : 0} 1 ${p(a1)} Z`;
+  }
+  function drawWheel(teams) {
+    const n = teams.length, s = 360 / n, size = n > 6 ? 9 : n > 4 ? 11 : 13;
+    $("#wheel").innerHTML = teams.map((t, i) => `
+      <path d="${wedge(i, n)}" fill="${esc(t.color)}" stroke="#fff" stroke-width="2"/>
+      <text transform="rotate(${i * s + s / 2}) translate(0 -54) rotate(${i * s + s / 2 < 180 ? -90 : 90})" font-size="${size}" text-anchor="middle" dominant-baseline="middle">${esc(t.name.length > 12 ? t.name.slice(0, 11) + "…" : t.name)}</text>`).join("") +
+      `<circle r="14" fill="#fff"/>`;
+  }
+  function showWheel() {
+    const w = ui.wheel;
+    $("#wheelModal").hidden = !w;
+    if (!w) return;
+    drawWheel(w.teams);
+    const el = $("#wheel");
+    el.style.transition = w.spinning && !reducedMotion() ? "" : "none";
+    el.style.transform = `rotate(${w.rot}deg)`;
+    $("#wheelResult").textContent = w.result || "";
+    $("#wheelBtns").hidden = w.spinning || !!w.result;
+    $("#wheelGo").hidden = !w.result;
+  }
+  function openWheel() {
+    if (state.teams.length < 2) { startPlaying(); return; }
+    ui.wheel = { teams: state.teams.map((t) => ({ name: t.name, color: t.color })), rot: 0, spinning: false, result: "" };
+    showWheel(); sync(); $("#wheelSpin").focus();
+  }
+  function spinWheel() {
+    const n = state.teams.length, s = 360 / n, k = Math.floor(Math.random() * n);
+    const jitter = (Math.random() - 0.5) * s * 0.6;
+    ui.wheel.rot = 360 * 6 - (k * s + s / 2) + jitter;
+    ui.wheel.spinning = true;
+    showWheel(); sync();
+    setTimeout(() => {
+      checkpoint();
+      state.teams = [...state.teams.slice(k), ...state.teams.slice(0, k)]; // clockwise from the winner
+      state.turn = state.teams[0].id;
+      ui.wheel.spinning = false;
+      ui.wheel.result = `${state.teams[0].name} goes first!`;
+      showWheel(); save(); $("#wheelPlay").focus();
+    }, reducedMotion() ? 50 : 4700);
+  }
+  function startPlaying() {
+    ui.wheel = null; showWheel();
+    if (!state.turn || !state.teams.some((t) => t.id === state.turn)) state.turn = state.teams[0]?.id;
+    go("board");
   }
 
   /* ---------- Board ---------- */
@@ -164,43 +342,61 @@
     b.innerHTML = html;
     const total = g().categories.length * g().values.length, left = total - playedCount();
     $("#cleared").hidden = left > 0;
-    $("#boardLeft").textContent = left ? `${left} question${left === 1 ? "" : "s"} left` : "Board cleared";
+    $("#boardLeft").textContent = left ? `${turnTeam()?.name || ""} picks next. ${left} question${left === 1 ? "" : "s"} left.` : "Board cleared";
   }
 
   /* ---------- Scoreboard ---------- */
   function renderScores(bumpId) {
+    const showTurn = state.screen === "board" && g();
+    const turnId = turnTeam()?.id;
     $("#scoreboard").innerHTML = state.teams.map((t) => {
-      const s = score(t);
-      return `<div class="score${t.id === bumpId ? " bump" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
-        <div class="name">${esc(t.name)}</div>
+      const s = score(t), isTurn = showTurn && t.id === turnId;
+      return `<div class="score${t.id === bumpId ? " bump" : ""}${isTurn ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}"${isTurn ? ' aria-current="true"' : ""}>
+        <button class="name" data-act="turn" title="Make it ${esc(t.name)}'s turn">${esc(t.name)}</button>
         <button class="pts${s < 0 ? " neg" : ""}" data-act="setscore" title="Click to fix score">${s}</button>
       </div>`;
     }).join("");
   }
+  function setTurn(id) { checkpoint(); state.turn = id; save(); renderScores(); if (state.screen === "board") renderBoard(); }
 
   /* ---------- Clue ---------- */
-  let open = null;
   function openClue(c, i) {
-    open = { c, i };
-    const cat = g().categories[c], clue = cat.clues[i];
-    $("#clueMeta").textContent = `${cat.name} for ${g().values[i]}`;
+    const clue = g().categories[c].clues[i];
+    ui.open = { c, i, wasUsed: clue.used, lastCorrect: null };
+    ui.revealed = false;
+    ui.clueEnd = Date.now() + 30000;
+    showClue(); sync();
+    if (!IS_TV) $("#revealBtn").focus();
+  }
+  // Draws the clue screen from ui (used by both windows).
+  function showClue() {
+    if (!ui.open || !g()) { $("#clueModal").hidden = true; clearInterval(clueTimer); return; }
+    const cat = g().categories[ui.open.c], clue = cat.clues[ui.open.i];
+    const peek = !IS_TV && tvOpen && !ui.revealed;
+    const done = clue.used || ui.revealed;
+    $("#clueMeta").textContent = `${cat.name} for ${g().values[ui.open.i]}`;
     $("#clueQuestion").textContent = clue.q || "(No question)";
     $("#clueAnswer").textContent = clue.a || "(No answer)";
-    $("#clueAnswer").hidden = true;
-    $("#revealBtn").hidden = false;
-    $("#awardRows").hidden = !clue.used;
-    $("#doneBtn").hidden = !clue.used;
-    $("#keysHint").textContent = "Press Space to reveal the answer";
+    $("#clueAnswer").hidden = !(ui.revealed || peek);
+    $("#clueAnswer").classList.toggle("peek", peek);
+    $("#revealBtn").hidden = ui.revealed;
+    $("#revealBtn").textContent = tvOpen ? "Reveal on the TV" : "Reveal answer";
+    $("#awardRows").hidden = !done;
+    $("#doneBtn").hidden = !done;
+    const team = turnTeam();
+    $("#clueTurn").textContent = team && !ui.open.wasUsed ? mode().hint(team) : "";
+    $("#keysHint").textContent = ui.revealed
+      ? "Tap a check or a cross for each team, or press 1 to 9 (Shift for wrong)"
+      : peek ? "Only this screen shows the answer. Press Space to reveal it on the TV." : "Press Space to reveal the answer";
     renderAward();
     $("#clueModal").hidden = false;
-    $("#revealBtn").focus();
     startClueTimer();
   }
   // 30s countdown, visual only: nothing happens when it hits 0.
   let clueTimer = null;
   function startClueTimer() {
     clearInterval(clueTimer);
-    const bar = $("#clueBar"), out = $("#clueTime"), end = Date.now() + 30000;
+    const bar = $("#clueBar"), out = $("#clueTime"), end = ui.clueEnd;
     const tick = () => {
       const left = Math.max(0, end - Date.now());
       bar.style.transform = `scaleX(${left / 30000})`;
@@ -211,10 +407,10 @@
     tick(); clueTimer = setInterval(tick, 100);
   }
   function renderAward() {
-    const clue = g().categories[open.c].clues[open.i];
+    const clue = g().categories[ui.open.c].clues[ui.open.i], turnId = turnTeam()?.id;
     $("#awardRows").innerHTML = state.teams.map((t) => {
       const m = clue.marks?.[t.id] || 0;
-      return `<div class="award" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
+      return `<div class="award${t.id === turnId && !ui.open.wasUsed ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
         <span class="who">${esc(t.name)}</span>
         <button class="mark yes${m === 1 ? " on" : ""}" data-mark="1" aria-label="${esc(t.name)} correct">✓</button>
         <button class="mark no${m === -1 ? " on" : ""}" data-mark="-1" aria-label="${esc(t.name)} wrong">✕</button>
@@ -223,25 +419,24 @@
   }
   function toggleMark(teamId, val) {
     checkpoint();
-    const clue = g().categories[open.c].clues[open.i];
+    const clue = g().categories[ui.open.c].clues[ui.open.i];
     clue.marks = clue.marks || {};
     clue.marks[teamId] = clue.marks[teamId] === val ? 0 : val;
     clue.used = true;
-    $("#awardRows").hidden = false;
-    save(); renderAward(); renderScores(teamId);
+    if (clue.marks[teamId] === 1) ui.open.lastCorrect = teamId;
+    else if (ui.open.lastCorrect === teamId) ui.open.lastCorrect = state.teams.find((t) => clue.marks[t.id] === 1)?.id || null;
+    save(); showClue(); renderScores(teamId);
   }
-  function reveal() {
-    $("#clueAnswer").hidden = false; $("#revealBtn").hidden = true; $("#awardRows").hidden = false; $("#doneBtn").hidden = false;
-    $("#keysHint").textContent = "Tap a check or a cross for each team, or press 1 to 9 (Shift for wrong)";
-    $("#doneBtn").focus();
-  }
+  function reveal() { if (!ui.open) return; ui.revealed = true; showClue(); sync(); $("#doneBtn").focus(); }
   function closeClue() {
-    if (!open) return;
-    clearInterval(clueTimer);
-    const clue = g().categories[open.c].clues[open.i];
-    if (!clue.used) { checkpoint(); clue.used = true; }
-    open = null; $("#clueModal").hidden = true;
-    save(); renderBoard();
+    if (!ui.open) return;
+    const clue = g().categories[ui.open.c].clues[ui.open.i];
+    checkpoint();
+    clue.used = true;
+    if (!ui.open.wasUsed) state.turn = mode().nextTurn({ correctId: ui.open.lastCorrect, current: turnTeam()?.id, teams: state.teams }) || state.turn;
+    ui.open = null; ui.revealed = false;
+    showClue();
+    renderBoard(); renderScores(); save();
   }
 
   /* ---------- Final round ---------- */
@@ -251,12 +446,13 @@
     $("#finalCategory").textContent = f.category || "Final round";
     const st = $("#finalStage");
     const rows = (body) => `<div class="wager-list">${state.teams.map(body).join("")}</div>`;
+    const peek = !IS_TV && tvOpen ? `<p class="clue-answer peek">${esc(f.a)}</p><p class="muted">Only this screen shows the answer.</p>` : "";
 
     if (f.step === "category") {
       st.innerHTML = `<p class="muted">Each team secretly writes down a wager, up to their current score.</p>
-        <div class="row center"><button class="btn" data-go="board">Back to board</button><button class="btn primary big" data-final="wager">Enter wagers</button></div>`;
+        <div class="row center host-only"><button class="btn" data-go="board">Back to board</button><button class="btn primary big" data-final="wager">Enter wagers</button></div>`;
     } else if (f.step === "wager") {
-      st.innerHTML = rows((t) => {
+      st.innerHTML = IS_TV ? `<p class="muted">Teams are writing down their wagers.</p>` : rows((t) => {
         const max = Math.max(preFinalScore(t), 0);
         return `<div class="wager-row" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
           <strong>${esc(t.name)}</strong>
@@ -266,26 +462,27 @@
       }) + `<p id="wagerMsg" class="muted"></p>
         <div class="row center"><button class="btn" data-final="category">Back</button><button class="btn primary big" data-final="question">Show question</button></div>`;
     } else if (f.step === "question") {
-      st.innerHTML = `<p class="final-q">${esc(f.q) || "(No final question)"}</p>
+      st.innerHTML = `<p class="final-q">${esc(f.q) || "(No final question)"}</p>${peek}
         <p id="timerText" class="timer" aria-live="polite"></p>
-        <div class="row center"><button class="btn" id="timerBtn">Start 30s timer</button><button class="btn primary big" data-final="answer">Reveal answer</button></div>`;
+        <div class="row center host-only"><button class="btn" id="timerBtn">Start 30s timer</button><button class="btn primary big" data-final="answer">Reveal answer</button></div>`;
+      runFinalTimer();
     } else if (f.step === "answer") {
       st.innerHTML = `<p class="final-q">${esc(f.q)}</p>
         <p class="clue-answer">${esc(f.a) || "(No answer)"}</p>` +
         rows((t) => {
           const r = f.results[t.id] || 0, w = Number(f.wagers[t.id]) || 0;
           return `<div class="wager-row" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
-            <strong>${esc(t.name)} <span class="muted">· bet ${w}</span></strong>
+            <strong>${esc(t.name)} <span class="muted">bet ${w}</span></strong>
             <button class="mark yes${r === 1 ? " on" : ""}" data-fres="1" aria-label="${esc(t.name)} correct">✓</button>
             <button class="mark no${r === -1 ? " on" : ""}" data-fres="-1" aria-label="${esc(t.name)} wrong">✕</button>
             <span class="total">${score(t)}</span>
           </div>`;
-        }) + `<div class="row center"><button class="btn" data-final="reset">Restart final</button><button class="btn primary big" data-final="finish">See winner</button></div>`;
+        }) + `<div class="row center host-only"><button class="btn" data-final="reset">Restart final</button><button class="btn primary big" data-final="finish">See winner</button></div>`;
     }
   }
   function finalStep(step) {
     const f = g().final;
-    clearInterval(timer);
+    clearInterval(timer); ui.finalEnd = 0;
     if (step === "question") {
       let bad = null;
       $$("[data-wager]").forEach((inp) => {
@@ -298,12 +495,18 @@
     }
     if (step === "reset") { checkpoint(); f.wagers = {}; f.results = {}; step = "category"; renderScores(); }
     if (step === "finish") { go("end"); return; }
-    f.step = step; save(); renderFinal();
+    f.step = step; renderFinal(); save();
   }
-  function startTimer() {
-    let s = 30; clearInterval(timer);
-    const out = $("#timerText"); out.textContent = s;
-    timer = setInterval(() => { s--; if (out.isConnected) out.textContent = s > 0 ? s : "Time's up!"; if (s <= 0) clearInterval(timer); }, 1000);
+  function runFinalTimer() {
+    clearInterval(timer);
+    const out = $("#timerText");
+    if (!ui.finalEnd || !out) return;
+    const tick = () => {
+      const s = Math.ceil(Math.max(0, ui.finalEnd - Date.now()) / 1000);
+      if (out.isConnected) out.textContent = s > 0 ? s : "Time's up!";
+      if (s <= 0) clearInterval(timer);
+    };
+    tick(); timer = setInterval(tick, 250);
   }
 
   /* ---------- End ---------- */
@@ -320,14 +523,73 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
+  /* ---------- TV window ---------- */
+  function openTv() {
+    const w = window.open(location.pathname + "?tv", "quiznight-tv", "popup,width=1280,height=720");
+    if (!w) { ask("Your browser blocked the TV window. Allow pop-ups for this site, then try again."); return; }
+    tvOpen = true; $("#tvBtn").textContent = "TV window is open";
+    if (ui.open) showClue(); else if (state.screen === "final") renderFinal();
+    setTimeout(sync, 400);
+  }
+  // TV side: mirror whatever the host sends.
+  function applyRemote(msg) {
+    state = msg.state; Object.assign(ui, msg.ui);
+    const screen = ["board", "final", "end"].includes(state.screen) && g() ? state.screen : "title";
+    go(screen);
+    showClue();
+    showWheel();
+    if (screen === "final") runFinalTimer();
+  }
+  if (chan) {
+    chan.onmessage = ({ data }) => {
+      if (IS_TV && data.state) applyRemote(data);
+      if (!IS_TV && data.hello) {
+        tvOpen = true; $("#tvBtn").textContent = "TV window is open";
+        if (ui.open) showClue(); else if (state.screen === "final") renderFinal();
+        sync();
+      }
+      if (!IS_TV && data.bye) { tvOpen = false; $("#tvBtn").textContent = "Open TV window"; if (ui.open) showClue(); else if (state.screen === "final") renderFinal(); }
+    };
+  } else $("#tvBtn").hidden = true;
+
+  /* ---------- Info panel ---------- */
+  function openInfo() { $("#infoModal").hidden = false; $("#infoClose").focus(); }
+  function closeInfo() { $("#infoModal").hidden = true; }
+
   /* ---------- Events ---------- */
   document.addEventListener("click", async (e) => {
+    if (IS_TV) return;
     const t = e.target;
+    if (t.closest("[data-info]")) { openInfo(); return; }
+    if (t.id === "infoModal" || t.closest("#infoClose")) { closeInfo(); return; }
+
     const goBtn = t.closest("[data-go]");
     if (goBtn) { go(goBtn.dataset.go); return; }
 
+    const modeBtn = t.closest("[data-mode]");
+    if (modeBtn) { state.mode = modeBtn.dataset.mode; go("library"); return; }
+
     const game = t.closest("[data-game]");
-    if (game) { pickGame(+game.dataset.game); return; }
+    if (game) { startGame(GAMES[+game.dataset.game]); return; }
+
+    const rnd = t.closest("[data-random]");
+    if (rnd) {
+      const game = randomGame(rnd.dataset.random);
+      if (!game) ask("There aren't 5 different categories for that theme yet. Try another theme.");
+      else startGame(game);
+      return;
+    }
+
+    const bankTheme = t.closest("[data-bank-theme]");
+    if (bankTheme) { build.theme = bankTheme.dataset.bankTheme; renderBuilder(); return; }
+    const bankRow = t.closest("[data-bank]");
+    if (bankRow) {
+      const id = bankRow.dataset.bank;
+      build.picks = build.picks.includes(id) ? build.picks.filter((x) => x !== id) : build.picks.length < 5 ? [...build.picks, id] : build.picks;
+      renderBankList(); renderPicks(); return;
+    }
+    const unpick = t.closest("[data-unpick]");
+    if (unpick) { build.picks = build.picks.filter((x) => x !== unpick.dataset.unpick); renderBankList(); renderPicks(); return; }
 
     const tile = t.closest(".tile");
     if (tile) { openClue(+tile.dataset.c, +tile.dataset.i); return; }
@@ -335,6 +597,7 @@
     const mark = t.closest("[data-mark]");
     if (mark) { toggleMark(mark.closest("[data-id]").dataset.id, +mark.dataset.mark); return; }
 
+    if (t.closest("[data-act=turn]")) { setTurn(t.closest("[data-id]").dataset.id); return; }
     if (t.closest("[data-act=setscore]")) {
       const team = state.teams.find((x) => x.id === t.closest("[data-id]").dataset.id);
       const v = await ask(`Set ${team.name}'s score to:`, { input: String(score(team)) });
@@ -356,11 +619,12 @@
       checkpoint();
       const id = fres.closest("[data-id]").dataset.id, v = +fres.dataset.fres;
       g().final.results[id] = g().final.results[id] === v ? 0 : v;
-      save(); renderFinal(); renderScores(id); return;
+      renderFinal(); renderScores(id); save(); return;
     }
-    if (t.closest("#timerBtn")) startTimer();
+    if (t.closest("#timerBtn")) { ui.finalEnd = Date.now() + 30000; runFinalTimer(); sync(); }
   });
 
+  $("#playBtn").addEventListener("click", () => go("modes"));
   $("#resumeBtn").addEventListener("click", () => go("board"));
   $("#endGameBtn").addEventListener("click", async () => {
     if (!(await ask(`End "${g().title}"? Scores for this game will be cleared.`, { ok: "End game" }))) return;
@@ -368,9 +632,16 @@
     save(); renderScores(); renderLibrary();
   });
   $("#search").addEventListener("input", renderLibrary);
-  $("#startBtn").addEventListener("click", () => go("board"));
+  $("#bankSearch").addEventListener("input", renderBankList);
+  $("#finalSelect").addEventListener("change", (e) => { build.final = e.target.value; });
+  $("#buildStart").addEventListener("click", () => startGame(buildGame()));
+  $("#startBtn").addEventListener("click", openWheel);
+  $("#wheelSpin").addEventListener("click", spinWheel);
+  $("#wheelSkip").addEventListener("click", () => { state.turn = state.teams[0]?.id; startPlaying(); });
+  $("#wheelPlay").addEventListener("click", startPlaying);
   $("#undoBtn").addEventListener("click", undo);
   $("#fsBtn").addEventListener("click", toggleFullscreen);
+  $("#tvBtn").addEventListener("click", openTv);
   $("#revealBtn").addEventListener("click", reveal);
   $("#closeClueBtn").addEventListener("click", closeClue);
   $("#doneBtn").addEventListener("click", closeClue);
@@ -391,11 +662,12 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (!$("#dialog").hidden) return;
-    const typing = ["INPUT", "TEXTAREA"].includes(e.target.tagName);
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
+    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
     if (e.key.toLowerCase() === "f" && !typing && !e.ctrlKey && !e.metaKey) { toggleFullscreen(); return; }
-    if (!open) return;
+    if (IS_TV || !$("#dialog").hidden) return;
+    if (!$("#infoModal").hidden) { if (e.key === "Escape") closeInfo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
+    if (!ui.open) return;
     if (e.key === "Escape") closeClue();
     else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); reveal(); }
     else {
@@ -406,5 +678,15 @@
     }
   });
 
-  loadGameFiles().then(() => { renderScores(); go(state.screen || "library"); });
+  const gamePaths = (window.GAME_FILES || []).map((f) => "games/" + f);
+  loadScripts([...gamePaths, ...(window.BANK_FILES || [])]).then(() => {
+    buildBank();
+    if (IS_TV) {
+      go("title");
+      chan?.postMessage({ hello: true });
+      addEventListener("beforeunload", () => chan?.postMessage({ bye: true }));
+    } else {
+      renderScores(); go("title"); // the site always opens on the title screen
+    }
+  });
 }

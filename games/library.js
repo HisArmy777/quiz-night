@@ -13,3 +13,8 @@ window.GAME_FILES = [
   "geography-2.js",
   "movie-night-2.js",
 ];
+
+// Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
+window.BANK_FILES = [
+  "bank/new-categories.js",
+];
