@@ -147,6 +147,7 @@
       <p id="lobbyCount" class="lobby-count"></p>
       <p id="lobbyWaiting" class="muted center"></p>
       <div id="lobbyTeams" class="lobby-teams"></div>
+      <label class="setting host-only"><input type="checkbox" id="autoAward" checked> Award points automatically when a typed answer matches</label>
       <div class="row center host-only"><button class="btn primary big" id="lobbyStart" disabled>Start</button></div>
     </div>
   </section>
@@ -195,7 +196,7 @@
     <div class="clue-foot">
       <div id="buzzBox" class="buzz-box" hidden>
         <div id="buzzLine" class="buzz-line" aria-live="assertive"></div>
-        <button class="link host-only" id="buzzReset" hidden>Reset buzzers</button>
+        <div class="row center host-only"><button class="link" id="autoToggle"></button><button class="link" id="buzzReset" hidden>Reset buzzers</button></div>
       </div>
       <p id="clueAnswer" class="clue-answer" hidden></p>
       <p id="clueTurn" class="clue-turn"></p>
@@ -223,6 +224,17 @@
     <div class="row center host-only" id="wheelGo" hidden>
       <button class="btn primary big" id="wheelPlay">Let's play</button>
     </div>
+  </div>
+</div>
+
+<!-- Team color picker -->
+<div id="colorModal" class="modal" hidden>
+  <div class="dialog-card color-card" role="dialog" aria-modal="true" aria-labelledby="colorTitle">
+    <div class="info-head">
+      <h2 id="colorTitle">Team color</h2>
+      <button class="link" id="colorClose" aria-label="Close">✕</button>
+    </div>
+    <div id="colorGrid" class="color-grid"></div>
   </div>
 </div>
 
@@ -260,6 +272,8 @@
 <script src="js/firebase-config.js"></script>
 <script src="js/party-net.js"></script>
 <script src="js/vendor/qrcode.js"></script>
+<script src="js/colors.js"></script>
+<script src="js/answer-check.js"></script>
 <script src="js/party-host.js"></script>
 <script src="js/app.js"></script>
 </body>

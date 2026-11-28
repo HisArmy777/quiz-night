@@ -9,37 +9,34 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
-<link rel="stylesheet" href="css/features.css">
+<link rel="stylesheet" href="css/phone.css">
 </head>
 <body class="phone">
+<header id="band" class="band" hidden></header>
 <main class="phone-wrap">
   <p id="notice" class="phone-notice" aria-live="polite" hidden></p>
 
-  <section id="p-join" hidden>
+  <section id="p-join" class="join" hidden>
     <h1 class="logo phone-logo">Quiz Night</h1>
+    <p id="gameName" class="game-name" hidden></p>
     <form id="joinForm" class="phone-form">
       <label class="field-label" for="code">Room code</label>
-      <input id="code" class="search code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" required>
+      <div class="code-boxes">
+        <span></span><span></span><span></span><span></span>
+        <input id="code" maxlength="4" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Room code, 4 letters" required>
+      </div>
       <label class="field-label" for="name">Your name</label>
-      <input id="name" class="search" maxlength="20" autocomplete="nickname" placeholder="Name" required>
+      <input id="name" class="big-input" maxlength="20" autocomplete="nickname" autocorrect="off" placeholder="Name" required>
       <button class="btn primary big" id="joinBtn" type="submit">Join</button>
     </form>
   </section>
 
-  <section id="p-teams" hidden>
-    <h2 class="phone-title">Pick your team</h2>
-    <div id="teamCards" class="phone-teams"></div>
-  </section>
-
-  <section id="p-game" hidden>
-    <div id="myTeam" class="phone-badge"></div>
-    <div id="play"></div>
-    <ol id="phoneScores" class="standings phone-scores"></ol>
-    <button class="link" id="changeTeam" hidden>Change team</button>
-  </section>
+  <section id="stage" class="stage" aria-live="polite" hidden></section>
 </main>
+<div id="result" class="result" role="status" hidden></div>
 
 <script src="js/firebase-config.js"></script>
+<script src="js/colors.js"></script>
 <script src="js/party-net.js"></script>
 <script src="js/join.js"></script>
 </body>

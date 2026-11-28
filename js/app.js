@@ -10,9 +10,8 @@
  */
 {
   const STORE_KEY = "quizboard.v2";
-  const COLORS = ["#ff5a5f", "#3ddc97", "#4ec9ff", "#c77dff", "#ff9f43", "#ff8fab", "#9be564", "#f4f6ff"];
   const DEFAULT_VALUES = [100, 200, 300, 400, 500];
-  const THEMES = ["Bible", "Geography", "Movies", "Music", "Sports", "Food & Drink", "TV & Cartoons", "Science & Nature", "History", "Video Games", "Kids' Night", "Throwback", "Medical & EMT", "General"];
+  const THEMES = ["Bible", "Geography", "Movies", "Music", "Sports", "Food & Drink", "TV & Cartoons", "Science & Nature", "History", "Video Games", "Kids' Night", "Throwback", "Christmas", "Medical & EMT", "General"];
   const IS_TV = new URLSearchParams(location.search).has("tv");
   const chan = "BroadcastChannel" in window ? new BroadcastChannel("quiznight") : null;
   const $ = (s) => document.querySelector(s);
@@ -42,7 +41,7 @@
     {
       id: "party", name: "Party (phones join)",
       blurb: "Everyone joins on their phone with a code. First to buzz answers, and whoever gets it right picks next. Needs internet.",
-      hint: (t) => `${t.name} picks. First to buzz answers.`,
+      hint: (t) => `${t.name} picks. First to buzz types an answer.`,
       nextTurn: ({ correctId, current }) => correctId || current,
     },
   ];
@@ -100,19 +99,21 @@
       title: game.title, values,
       categories: (game.categories || []).map((c) => ({
         name: c.name || "",
-        clues: values.map((_, i) => ({ q: c.clues?.[i]?.q || "", a: c.clues?.[i]?.a || "", used: false, marks: {} })),
+        clues: values.map((_, i) => ({ q: c.clues?.[i]?.q || "", a: c.clues?.[i]?.a || "", alt: c.clues?.[i]?.alt, used: false, marks: {} })),
       })),
-      final: { category: game.final?.category || "", q: game.final?.q || "", a: game.final?.a || "", step: "category", wagers: {}, results: {} },
+      final: { category: game.final?.category || "", q: game.final?.q || "", a: game.final?.a || "", alt: game.final?.alt, step: "category", wagers: {}, results: {} },
     };
   }
-  const defaultTeams = () => ["Team 1", "Team 2"].map((name, i) => ({ id: uid(), name, color: COLORS[i], adjust: 0 }));
+  const defaultTeams = () => ["Team 1", "Team 2"].map((name, i) => ({ id: uid(), name, color: TeamColors.nth(i), adjust: 0 }));
 
   let state;
   try { state = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
   if (!state || !Array.isArray(state.teams)) state = { screen: "title", teams: defaultTeams(), game: null };
   if (!MODES.some((m) => m.id === state.mode)) state.mode = "classic";
+  // Teams saved with the old colors move to the shared palette.
+  [state.teams, state.teamsBackup].forEach((list) => list?.forEach((t, i) => { if (!TeamColors.byHex(t.color)) t.color = TeamColors.nth(i); }));
   // Live UI that both windows need to agree on (not saved).
-  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, buzz: [] };
+  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, finalAnswers: {} };
   let tvOpen = false;
   const undoStack = [];
   const isParty = () => state.mode === "party";
@@ -121,6 +122,9 @@
     ask: (...a) => ask(...a), go: (s) => go(s), save: () => save(), sync: () => sync(), checkpoint: () => checkpoint(),
     score: (t) => score(t), preFinalScore: (t) => preFinalScore(t), playedCount: () => playedCount(),
     renderScores: () => renderScores(), openWheel: () => openWheel(),
+    mark: (id, v) => toggleMark(id, v), refreshClue: () => showClue(),
+    refreshFinal: () => { if (state.screen === "final") renderFinal(); },
+    pickColor: (...a) => pickColor(...a),
   });
 
   function save() {
@@ -298,6 +302,7 @@
     $("#teamsGame").textContent = `${g().title}, ${mode().name} mode`;
     $("#teamList").innerHTML = state.teams.map((t) => `
       <li data-id="${esc(t.id)}" style="--c:${esc(t.color)}">
+        <button class="swatch" data-act="color" aria-label="Change color for ${esc(t.name)}" title="Change color"></button>
         <input type="text" value="${esc(t.name)}" maxlength="20" aria-label="Team name">
         <button class="link" data-act="remove" aria-label="Remove ${esc(t.name)}">✕</button>
       </li>`).join("");
@@ -313,7 +318,7 @@
     const n = teams.length, s = 360 / n, size = n > 6 ? 9 : n > 4 ? 11 : 13;
     $("#wheel").innerHTML = teams.map((t, i) => `
       <path d="${wedge(i, n)}" fill="${esc(t.color)}" stroke="#fff" stroke-width="2"/>
-      <text transform="rotate(${i * s + s / 2}) translate(0 -54) rotate(${i * s + s / 2 < 180 ? -90 : 90})" font-size="${size}" text-anchor="middle" dominant-baseline="middle">${esc(t.name.length > 12 ? t.name.slice(0, 11) + "…" : t.name)}</text>`).join("") +
+      <text style="fill:${TeamColors.textOn(t.color)}" transform="rotate(${i * s + s / 2}) translate(0 -54) rotate(${i * s + s / 2 < 180 ? -90 : 90})" font-size="${size}" text-anchor="middle" dominant-baseline="middle">${esc(t.name.length > 12 ? t.name.slice(0, 11) + "…" : t.name)}</text>`).join("") +
       `<circle r="14" fill="#fff"/>`;
   }
   function showWheel() {
@@ -378,6 +383,7 @@
     $("#scoreboard").innerHTML = state.teams.map((t) => {
       const s = score(t), isTurn = showTurn && t.id === turnId;
       return `<div class="score${t.id === bumpId ? " bump" : ""}${isTurn ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}"${isTurn ? ' aria-current="true"' : ""}>
+        ${isTurn ? '<span class="turn-label">Your turn</span>' : ""}
         <button class="name" data-act="turn" title="Make it ${esc(t.name)}'s turn">${esc(t.name)}</button>
         <button class="pts${s < 0 ? " neg" : ""}" data-act="setscore" title="Click to fix score">${s}</button>
       </div>`;
@@ -388,10 +394,10 @@
   /* ---------- Clue ---------- */
   function openClue(c, i) {
     const clue = g().categories[c].clues[i];
-    ui.open = { c, i, wasUsed: clue.used, lastCorrect: null, key: uid() };
-    ui.buzz = [];
+    ui.open = { c, i, wasUsed: clue.used, lastCorrect: null };
     ui.revealed = false;
     ui.clueEnd = Date.now() + 30000;
+    if (isParty()) party.startClue();
     showClue(); sync();
     if (!IS_TV) $("#revealBtn").focus();
   }
@@ -424,13 +430,21 @@
   let clueTimer = null;
   function startClueTimer() {
     clearInterval(clueTimer);
-    const bar = $("#clueBar"), out = $("#clueTime"), end = ui.clueEnd;
+    const bar = $("#clueBar"), out = $("#clueTime");
     const tick = () => {
-      const left = Math.max(0, end - Date.now());
+      // Party mode: a 5s "Read" countdown, then the 30s clock, which stops while someone types.
+      const o = ui.open, phase = isParty() ? o?.phase : "";
+      if (phase === "read") {
+        bar.style.transform = "scaleX(1)";
+        out.textContent = `Read ${Math.max(1, Math.ceil((o.readUntil - Date.now()) / 1000))}`;
+        out.classList.remove("low");
+        return;
+      }
+      const left = !phase || phase === "open" ? Math.max(0, (phase ? o.clueEnd : ui.clueEnd) - Date.now()) : o.left || 0;
       bar.style.transform = `scaleX(${left / 30000})`;
       out.textContent = Math.ceil(left / 1000);
       out.classList.toggle("low", left <= 5000);
-      if (!left) clearInterval(clueTimer);
+      if (!left && !phase) clearInterval(clueTimer);
     };
     tick(); clueTimer = setInterval(tick, 100);
   }
@@ -439,8 +453,9 @@
     $("#awardRows").classList.toggle("many", state.teams.length > 6);
     $("#awardRows").innerHTML = state.teams.map((t) => {
       const m = clue.marks?.[t.id] || 0;
-      return `<div class="award${t.id === turnId && !ui.open.wasUsed ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
-        <span class="who">${esc(t.name)}</span>
+      const isTurn = t.id === turnId && !ui.open.wasUsed;
+      return `<div class="award${isTurn ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
+        ${isTurn ? '<span class="turn-label">Your turn</span>' : ""}<span class="who">${esc(t.name)}</span>
         <button class="mark yes${m === 1 ? " on" : ""}" data-mark="1" aria-label="${esc(t.name)} correct">✓</button>
         <button class="mark no${m === -1 ? " on" : ""}" data-mark="-1" aria-label="${esc(t.name)} wrong">✕</button>
       </div>`;
@@ -454,9 +469,10 @@
     clue.used = true;
     if (clue.marks[teamId] === 1) ui.open.lastCorrect = teamId;
     else if (ui.open.lastCorrect === teamId) ui.open.lastCorrect = state.teams.find((t) => clue.marks[t.id] === 1)?.id || null;
+    if (isParty()) party.onMark(teamId, clue.marks[teamId]);
     save(); showClue(); renderScores(teamId);
   }
-  function reveal() { if (!ui.open) return; ui.revealed = true; showClue(); sync(); $("#doneBtn").focus(); }
+  function reveal() { if (!ui.open) return; ui.revealed = true; if (isParty()) party.onReveal(); showClue(); sync(); $("#doneBtn").focus(); }
   function closeClue() {
     if (!ui.open) return;
     const clue = g().categories[ui.open.c].clues[ui.open.i];
@@ -476,6 +492,8 @@
     const st = $("#finalStage");
     const rows = (body) => `<div class="wager-list">${state.teams.map(body).join("")}</div>`;
     const peek = !IS_TV && tvOpen ? `<p class="clue-answer peek">${esc(f.a)}</p><p class="muted">Only this screen shows the answer.</p>` : "";
+    const typedBy = (t) => (isParty() ? ui.finalAnswers?.[t.id] : null);
+    const answersIn = isParty() ? `<p class="muted">${state.teams.filter(typedBy).length} of ${state.teams.length} teams have sent an answer from their phones.</p>` : "";
 
     if (f.step === "category") {
       st.innerHTML = `<p class="muted">Each team secretly writes down a wager, up to their current score.</p>
@@ -491,7 +509,7 @@
       }) + `<p id="wagerMsg" class="muted"></p>
         <div class="row center"><button class="btn" data-final="category">Back</button><button class="btn primary big" data-final="question">Show question</button></div>`;
     } else if (f.step === "question") {
-      st.innerHTML = `<p class="final-q">${esc(f.q) || "(No final question)"}</p>${peek}
+      st.innerHTML = `<p class="final-q">${esc(f.q) || "(No final question)"}</p>${peek}${answersIn}
         <p id="timerText" class="timer" aria-live="polite"></p>
         <div class="row center host-only"><button class="btn" id="timerBtn">Start 30s timer</button><button class="btn primary big" data-final="answer">Reveal answer</button></div>`;
       runFinalTimer();
@@ -500,10 +518,12 @@
         <p class="clue-answer">${esc(f.a) || "(No answer)"}</p>` +
         rows((t) => {
           const r = f.results[t.id] || 0, w = Number(f.wagers[t.id]) || 0;
-          return `<div class="wager-row" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
-            <strong>${esc(t.name)} <span class="muted">bet ${w}</span></strong>
-            <button class="mark yes${r === 1 ? " on" : ""}" data-fres="1" aria-label="${esc(t.name)} correct">✓</button>
-            <button class="mark no${r === -1 ? " on" : ""}" data-fres="-1" aria-label="${esc(t.name)} wrong">✕</button>
+          const a = typedBy(t), hint = !IS_TV && a && !r ? a.verdict : "";
+          const verdict = a && !IS_TV ? `<span class="verdict ${a.verdict}">${{ match: "Match", close: "Close", nomatch: "No match" }[a.verdict]}</span>` : "";
+          return `<div class="wager-row${isParty() ? " typed-row" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
+            <strong>${esc(t.name)} <span class="muted">bet ${w}</span>${isParty() ? `<em class="typed">${a ? `“${esc(a.text)}”` : "No answer sent"}</em>` : ""}</strong>${verdict}
+            <button class="mark yes${r === 1 ? " on" : ""}${hint === "match" ? " suggest" : ""}" data-fres="1" aria-label="${esc(t.name)} correct">✓</button>
+            <button class="mark no${r === -1 ? " on" : ""}${hint === "nomatch" ? " suggest" : ""}" data-fres="-1" aria-label="${esc(t.name)} wrong">✕</button>
             <span class="total">${score(t)}</span>
           </div>`;
         }) + `<div class="row center host-only"><button class="btn" data-final="reset">Restart final</button><button class="btn primary big" data-final="finish">See winner</button></div>`;
@@ -522,7 +542,7 @@
       });
       if (bad) { $("#wagerMsg").textContent = bad; save(); return; }
     }
-    if (step === "reset") { checkpoint(); f.wagers = {}; f.results = {}; step = "category"; renderScores(); if (isParty()) party.clearWagers(); }
+    if (step === "reset") { checkpoint(); f.wagers = {}; f.results = {}; step = "category"; renderScores(); if (isParty()) party.clearFinal(); }
     if (step === "finish") { go("end"); return; }
     f.step = step; renderFinal(); save();
   }
@@ -543,7 +563,9 @@
     const ranked = [...state.teams].sort((a, b) => score(b) - score(a));
     const top = ranked.length ? score(ranked[0]) : 0;
     const winners = ranked.filter((t) => score(t) === top);
-    $("#winnerText").textContent = !ranked.length ? "No teams" : winners.length > 1 ? "It's a tie!" : `${winners[0].name} wins!`;
+    const solo = winners.length === 1 ? winners[0] : null;
+    $("#winnerText").innerHTML = !ranked.length ? "No teams" : !solo ? "It's a tie!"
+      : `<span class="winner-chip" style="--c:${esc(solo.color)};--ink-on:${TeamColors.textOn(solo.color)}">${esc(solo.name)} wins!</span>`;
     $("#standings").innerHTML = ranked.map((t) => `<li style="--c:${esc(t.color)}"><span>${esc(t.name)}</span><span>${score(t)}</span></li>`).join("");
   }
 
@@ -581,6 +603,21 @@
       if (!IS_TV && data.bye) { tvOpen = false; $("#tvBtn").textContent = "Open TV window"; if (ui.open) showClue(); else if (state.screen === "final") renderFinal(); }
     };
   } else $("#tvBtn").hidden = true;
+
+  /* ---------- Team color picker ---------- */
+  // Colors another team already has are crossed out.
+  function pickColor(current, used, onPick) {
+    const modal = $("#colorModal");
+    $("#colorGrid").innerHTML = TeamColors.all.map((c) => `<button class="color-chip${c.hex === current ? " on" : ""}" style="--c:${c.hex};--ink-on:${c.ink}" data-hex="${c.hex}" aria-label="${c.name}${used.includes(c.hex) ? ", taken" : ""}" ${used.includes(c.hex) ? "disabled" : ""}>${c.name}</button>`).join("");
+    modal.hidden = false;
+    modal.onclick = (e) => {
+      const chip = e.target.closest("[data-hex]");
+      if (!chip && e.target !== modal && !e.target.closest("#colorClose")) return;
+      e.stopPropagation();
+      modal.hidden = true;
+      if (chip) onPick(chip.dataset.hex);
+    };
+  }
 
   /* ---------- Info panel ---------- */
   function openInfo() { $("#infoModal").hidden = false; $("#infoClose").focus(); }
@@ -635,6 +672,12 @@
       checkpoint(); team.adjust += Number(v) - score(team); save(); renderScores(team.id); return;
     }
 
+    if (t.closest("[data-act=color]")) {
+      const team = state.teams.find((x) => x.id === t.closest("[data-id]").dataset.id);
+      pickColor(team.color, state.teams.filter((x) => x !== team).map((x) => x.color), (hex) => { checkpoint(); team.color = hex; save(); renderTeams(); renderScores(); });
+      return;
+    }
+
     if (t.closest("[data-act=remove]")) {
       if (state.teams.length <= 1) return;
       const id = t.closest("[data-id]").dataset.id;
@@ -681,7 +724,7 @@
     e.preventDefault();
     const name = $("#newTeamName").value.trim() || `Team ${state.teams.length + 1}`;
     checkpoint();
-    state.teams.push({ id: uid(), name, color: COLORS[state.teams.length % COLORS.length], adjust: 0 });
+    state.teams.push({ id: uid(), name, color: TeamColors.firstFree(state.teams.map((t) => t.color)), adjust: 0 });
     $("#newTeamName").value = "";
     save(); renderTeams(); renderScores();
   });
@@ -697,6 +740,7 @@
     if (e.key.toLowerCase() === "f" && !typing && !e.ctrlKey && !e.metaKey) { toggleFullscreen(); return; }
     if (IS_TV || !$("#dialog").hidden) return;
     if (!$("#infoModal").hidden) { if (e.key === "Escape") closeInfo(); return; }
+    if (!$("#colorModal").hidden) { if (e.key === "Escape") $("#colorModal").hidden = true; return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
     if (!ui.open) return;
     if (e.key === "Escape") closeClue();

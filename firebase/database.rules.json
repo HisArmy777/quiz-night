@@ -1,10 +1,35 @@
 {
   "rules": {
-    "roomIndex": {
-      ".read": "auth != null && query.orderByChild == 't' && query.endAt <= now - 86400000",
-      ".indexOn": ["t"],
+    "public": {
       "$code": {
-        ".write": "auth != null && ((!newData.exists() && (data.child('t').val() < now - 86400000 || root.child('rooms').child($code).child('meta/host').val() === auth.uid)) || (newData.child('t').val() === now && root.child('rooms').child($code).child('meta/host').val() === auth.uid))"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+        "title": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "$other": { ".validate": false }
+      }
+    },
+    "answers": {
+      "$code": {
+        ".read": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+        ".write": "auth != null && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+        "buzz": {
+          "$key": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('buzz').child($key).child(auth.uid).exists()",
+              "text": { ".validate": "newData.isString() && newData.val().length <= 60" },
+              "$other": { ".validate": false }
+            }
+          }
+        },
+        "final": {
+          "$team": {
+            ".write": "auth != null && root.child('rooms').child($code).child('view/finalStep').val() === 'question' && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val().beginsWith($team + 's')",
+            ".validate": "newData.hasChildren(['text', 'by'])",
+            "text": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "by": { ".validate": "newData.val() === auth.uid" },
+            "$other": { ".validate": false }
+          }
+        }
       }
     },
     "rooms": {
@@ -25,10 +50,22 @@
             ".write": "auth != null && root.child('rooms').child($code).child('meta/slots').child($slot).exists() && ((newData.val() === auth.uid && newData.parent().parent().child('players').child(auth.uid).child('slot').val() === $slot && (!data.exists() || data.val() === auth.uid || root.child('rooms').child($code).child('players').child(data.val()).child('slot').val() !== $slot)) || (!newData.exists() && data.val() === auth.uid))"
           }
         },
+        "colors": {
+          "$team": {
+            ".write": "auth != null && root.child('rooms').child($code).child('view/status').val() === 'lobby' && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val().beginsWith($team + 's')",
+            ".validate": "newData.isString() && newData.parent().parent().child('colorTaken').child(newData.val()).val() === $team"
+          }
+        },
+        "colorTaken": {
+          "$color": {
+            ".write": "auth != null && root.child('rooms').child($code).child('view/status').val() === 'lobby' && ((newData.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val().beginsWith(newData.val() + 's') && (!data.exists() || data.val() === newData.val())) || (!newData.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val().beginsWith(data.val() + 's')))",
+            ".validate": "newData.isString() && $color.matches(/^(red|orange|amber|lime|green|teal|cyan|sky|blue|indigo|violet|purple|magenta|pink|brown|slate)$/)"
+          }
+        },
         "buzz": {
           "$key": {
             "$uid": {
-              ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('view/buzzKey').val() === $key",
+              ".write": "auth != null && auth.uid === $uid && !data.parent().exists() && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('view/buzzKey').val() === $key && root.child('rooms').child($code).child('view/clue/phase').val() === 'open' && !root.child('rooms').child($code).child('view/outSlots').child(root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val()).exists()",
               ".validate": "newData.val() === now"
             }
           }

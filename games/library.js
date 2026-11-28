@@ -22,6 +22,7 @@ window.GAME_FILES = [
   "kids-night.js", "kids-night-2.js", "kids-night-3.js", "kids-night-4.js",
   "throwback.js", "throwback-2.js", "throwback-3.js", "throwback-4.js",
   "medical-and-emt.js", "medical-and-emt-2.js", "medical-and-emt-3.js", "medical-and-emt-4.js",
+  "christmas.js", "christmas-2.js",
 ];
 
 // Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
