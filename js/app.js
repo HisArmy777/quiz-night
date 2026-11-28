@@ -572,6 +572,7 @@
   if (chan) {
     chan.onmessage = ({ data }) => {
       if (IS_TV && data.state) applyRemote(data);
+      if (IS_TV && data.ping) chan.postMessage({ hello: true }); // the host window was refreshed
       if (!IS_TV && data.hello) {
         tvOpen = true; $("#tvBtn").textContent = "TV window is open";
         if (ui.open) showClue(); else if (state.screen === "final") renderFinal();
@@ -717,6 +718,7 @@
       addEventListener("beforeunload", () => chan?.postMessage({ bye: true }));
     } else {
       renderScores(); go("title"); // the site always opens on the title screen
+      chan?.postMessage({ ping: true });
     }
   });
 }

@@ -96,7 +96,7 @@ window.PartyHost = (app) => {
       try {
         const view = buildView("lobby");
         await net.set(`rooms/${code}`, { meta: { host: net.uid, created: net.TIME, slots }, view });
-        await net.set(`roomIndex/${code}`, net.TIME);
+        await net.set(`roomIndex/${code}`, { t: net.TIME });
         p.code = code; lastView = JSON.stringify(view);
         app.save(); cleanOld();
         return;

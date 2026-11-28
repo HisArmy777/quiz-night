@@ -40,7 +40,7 @@ window.PartyNet = (() => {
         return () => ref.off("value", fn);
       },
       async staleRooms(age) {
-        const s = await db.ref("roomIndex").orderByValue().endAt(Date.now() + offset - age).limitToFirst(20).once("value");
+        const s = await db.ref("roomIndex").orderByChild("t").endAt(Date.now() + offset - age).limitToFirst(20).once("value");
         return Object.keys(s.val() || {});
       },
     };

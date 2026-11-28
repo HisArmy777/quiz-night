@@ -1,10 +1,10 @@
 {
   "rules": {
     "roomIndex": {
-      ".read": "auth != null && query.orderByValue == true && query.endAt <= now - 86400000",
-      ".indexOn": ".value",
+      ".read": "auth != null && query.orderByChild == 't' && query.endAt <= now - 86400000",
+      ".indexOn": ["t"],
       "$code": {
-        ".write": "auth != null && ((!newData.exists() && (data.val() < now - 86400000 || root.child('rooms').child($code).child('meta/host').val() === auth.uid)) || (newData.val() === now && root.child('rooms').child($code).child('meta/host').val() === auth.uid))"
+        ".write": "auth != null && ((!newData.exists() && (data.child('t').val() < now - 86400000 || root.child('rooms').child($code).child('meta/host').val() === auth.uid)) || (newData.child('t').val() === now && root.child('rooms').child($code).child('meta/host').val() === auth.uid))"
       }
     },
     "rooms": {
