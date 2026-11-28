@@ -416,7 +416,9 @@
     $("#revealBtn").hidden = ui.revealed;
     $("#revealBtn").textContent = tvOpen ? "Reveal on the TV" : "Reveal answer";
     $("#awardRows").hidden = !done;
-    $("#doneBtn").hidden = !done;
+    const back = canBack();
+    $("#doneBtn").classList.toggle("primary", back);
+    $("#doneBtn").innerHTML = back ? "Back to board <kbd>B / Enter</kbd>" : "Back to board";
     const team = turnTeam();
     $("#clueTurn").textContent = team && !ui.open.wasUsed ? mode().hint(team) : "";
     $("#keysHint").textContent = ui.revealed
@@ -425,7 +427,24 @@
     renderAward();
     $("#clueModal").hidden = false;
     startClueTimer();
+    fit($("#clueQuestion"), $("#clueMain"));
   }
+  // B / Enter go back only once the clue has been revealed or judged.
+  function canBack() {
+    if (!ui.open || !g()) return false;
+    const clue = g().categories[ui.open.c].clues[ui.open.i];
+    return ui.revealed || !!ui.open.judged || Object.values(clue.marks || {}).some(Boolean);
+  }
+  // Long text shrinks until it fits, so the action bar below never moves off screen.
+  function fit(text, box) {
+    if (!text || !box) return;
+    text.style.fontSize = "";
+    let px = parseFloat(getComputedStyle(text).fontSize);
+    while (box.scrollHeight > box.clientHeight + 1 && px > 18) { px -= 2; text.style.fontSize = px + "px"; }
+  }
+  const fitScreens = () => { if (ui.open) fit($("#clueQuestion"), $("#clueMain")); else fit($(".final-q"), $(".final-body")); };
+  addEventListener("resize", () => fitScreens());
+  document.fonts?.ready.then(() => fitScreens());
   // 30s countdown, visual only: nothing happens when it hits 0.
   let clueTimer = null;
   function startClueTimer() {
@@ -490,31 +509,31 @@
     const f = g().final;
     $("#finalCategory").textContent = f.category || "Final round";
     const st = $("#finalStage");
-    const rows = (body) => `<div class="wager-list">${state.teams.map(body).join("")}</div>`;
+    const rows = (body) => `<div class="wager-list${state.teams.length > 5 ? " many" : ""}">${state.teams.map(body).join("")}</div>`;
+    // Content shrinks (or scrolls); the action bar stays pinned underneath with a way back to the board.
+    const layout = (body, buttons = "") => `<div class="final-body">${body}</div><div class="final-actions host-only">
+      <button class="btn" data-go="board">Back to board${f.step === "answer" ? " <kbd>B / Enter</kbd>" : ""}</button>${buttons}</div>`;
     const peek = !IS_TV && tvOpen ? `<p class="clue-answer peek">${esc(f.a)}</p><p class="muted">Only this screen shows the answer.</p>` : "";
     const typedBy = (t) => (isParty() ? ui.finalAnswers?.[t.id] : null);
     const answersIn = isParty() ? `<p class="muted">${state.teams.filter(typedBy).length} of ${state.teams.length} teams have sent an answer from their phones.</p>` : "";
 
     if (f.step === "category") {
-      st.innerHTML = `<p class="muted">Each team secretly writes down a wager, up to their current score.</p>
-        <div class="row center host-only"><button class="btn" data-go="board">Back to board</button><button class="btn primary big" data-final="wager">Enter wagers</button></div>`;
+      st.innerHTML = layout(`<p class="muted">Each team secretly writes down a wager, up to their current score.</p>`, `<button class="btn primary big" data-final="wager">Enter wagers</button>`);
     } else if (f.step === "wager") {
-      st.innerHTML = IS_TV ? `<p class="muted">Teams are writing down their wagers.</p>` : rows((t) => {
+      st.innerHTML = layout(IS_TV ? `<p class="muted">Teams are writing down their wagers.</p>` : rows((t) => {
         const max = Math.max(preFinalScore(t), 0);
         return `<div class="wager-row" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
           <strong>${esc(t.name)}</strong>
           <input type="number" min="0" max="${max}" step="1" value="${esc(f.wagers[t.id] ?? "")}" placeholder="0" aria-label="${esc(t.name)} wager" data-wager>
           <span class="hint">max ${max}</span>
         </div>`;
-      }) + `<p id="wagerMsg" class="muted"></p>
-        <div class="row center"><button class="btn" data-final="category">Back</button><button class="btn primary big" data-final="question">Show question</button></div>`;
+      }) + `<p id="wagerMsg" class="muted"></p>`, `<button class="btn" data-final="category">Back</button><button class="btn primary big" data-final="question">Show question</button>`);
     } else if (f.step === "question") {
-      st.innerHTML = `<p class="final-q">${esc(f.q) || "(No final question)"}</p>${peek}${answersIn}
-        <p id="timerText" class="timer" aria-live="polite"></p>
-        <div class="row center host-only"><button class="btn" id="timerBtn">Start 30s timer</button><button class="btn primary big" data-final="answer">Reveal answer</button></div>`;
+      st.innerHTML = layout(`<p class="final-q">${esc(f.q) || "(No final question)"}</p>${peek}${answersIn}
+        <p id="timerText" class="timer" aria-live="polite"></p>`, `<button class="btn" id="timerBtn">Start 30s timer</button><button class="btn primary big" data-final="answer">Reveal answer</button>`);
       runFinalTimer();
     } else if (f.step === "answer") {
-      st.innerHTML = `<p class="final-q">${esc(f.q)}</p>
+      st.innerHTML = layout(`<p class="final-q">${esc(f.q)}</p>
         <p class="clue-answer">${esc(f.a) || "(No answer)"}</p>` +
         rows((t) => {
           const r = f.results[t.id] || 0, w = Number(f.wagers[t.id]) || 0;
@@ -526,8 +545,9 @@
             <button class="mark no${r === -1 ? " on" : ""}${hint === "nomatch" ? " suggest" : ""}" data-fres="-1" aria-label="${esc(t.name)} wrong">✕</button>
             <span class="total">${score(t)}</span>
           </div>`;
-        }) + `<div class="row center host-only"><button class="btn" data-final="reset">Restart final</button><button class="btn primary big" data-final="finish">See winner</button></div>`;
+        }), `<button class="btn" data-final="reset">Restart final</button><button class="btn primary big" data-final="finish">See winner</button>`);
     }
+    fit($(".final-q"), $(".final-body"));
   }
   function finalStep(step) {
     const f = g().final;
@@ -742,6 +762,13 @@
     if (!$("#infoModal").hidden) { if (e.key === "Escape") closeInfo(); return; }
     if (!$("#colorModal").hidden) { if (e.key === "Escape") $("#colorModal").hidden = true; return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
+    // B or Enter: back to the board, once the clue or the final answer has been revealed or judged.
+    const wantsBack = (e.key.toLowerCase() === "b" || e.key === "Enter") && !typing && !e.ctrlKey && !e.metaKey;
+    if (wantsBack && (canBack() || (!ui.open && state.screen === "final" && g()?.final.step === "answer"))) {
+      e.preventDefault();
+      if (ui.open) closeClue(); else go("board");
+      return;
+    }
     if (!ui.open) return;
     if (e.key === "Escape") closeClue();
     else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); reveal(); }

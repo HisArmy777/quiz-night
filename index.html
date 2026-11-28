@@ -19,6 +19,7 @@
     <button class="btn small" id="tvBtn" title="Open a second window for the TV, without answers">Open TV window</button>
     <button class="btn small" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
     <button class="btn small" id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+    <button class="btn small" id="randomBtn" title="Pick a random question (R)" hidden>Random pick <kbd>R</kbd></button>
     <button class="btn small" id="navBoard" data-go="board">Board</button>
     <button class="btn small" id="navFinal" data-go="final">Final round</button>
   </nav>
@@ -192,18 +193,22 @@
       <span id="clueTime" class="clue-time" aria-hidden="true"></span>
       <button class="link host-only" id="closeClueBtn">Back to board</button>
     </div>
+    <div id="clueMain" class="clue-main">
     <p id="clueQuestion" class="clue-question"></p>
-    <div class="clue-foot">
       <div id="buzzBox" class="buzz-box" hidden>
         <div id="buzzLine" class="buzz-line" aria-live="assertive"></div>
         <div class="row center host-only"><button class="link" id="autoToggle"></button><button class="link" id="buzzReset" hidden>Reset buzzers</button></div>
       </div>
       <p id="clueAnswer" class="clue-answer" hidden></p>
       <p id="clueTurn" class="clue-turn"></p>
-      <button class="btn primary big host-only" id="revealBtn">Reveal answer</button>
-      <div id="awardRows" class="award-rows host-only"></div>
-      <button class="btn primary big host-only" id="doneBtn" hidden>Back to board</button>
-      <p class="keys host-only" id="keysHint"></p>
+    </div>
+    <div class="clue-actions host-only">
+      <div class="clue-buttons">
+        <button class="btn primary" id="revealBtn">Reveal answer</button>
+        <div id="awardRows" class="award-rows"></div>
+        <button class="btn" id="doneBtn">Back to board</button>
+      </div>
+      <p class="keys" id="keysHint"></p>
     </div>
   </div>
 </div>
