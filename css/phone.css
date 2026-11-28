@@ -145,6 +145,8 @@ body.phone.tinted { background: var(--team); color: var(--team-ink); }
 
 /* ---------- Race ---------- */
 .guess-no { margin: 0 0 .5rem; text-align: center; font-size: 1.8rem; font-weight: 800; }
+.buzzer.racer { min-height: 42vh; min-height: 42dvh; }
+.place { margin: 0 0 .6rem; text-align: center; font-size: 1.5rem; font-weight: 800; }
 .tally { margin: .9rem 0 0; text-align: center; font-size: 1.2rem; font-weight: 800; }
 .winner-banner { display: grid; gap: .3rem; margin: 0 0 1rem; padding: 2rem 1rem; border-radius: 28px; background: var(--c); color: var(--ink-on); font-size: 2rem; font-weight: 800; overflow-wrap: anywhere; animation: party .6s cubic-bezier(.3, 1.8, .4, 1); }
 .winner-banner b { font-size: 3.2rem; line-height: 1; }

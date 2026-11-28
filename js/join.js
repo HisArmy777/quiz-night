@@ -168,7 +168,8 @@
     </div>`);
   }
 
-  // Race: everyone types at once, one guess per round.
+  const ordinal = (n) => `${n}${[, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"}`;
+  // Race: everyone can buzz, then types. One guess per round, ranked by buzz time.
   function raceScreen(clue) {
     const label = `<p class="clue-label">${esc(clue.label)}</p>`;
     if (clue.phase === "read") {
@@ -187,11 +188,15 @@
     deadline = clue.endsAt;
     if (mine !== undefined || clue.answered?.[net.uid]) {
       stage(`${head}<div class="p-center"><h2 class="p-title">Answer sent</h2>${mine ? `<p class="said">${esc(mine)}</p>` : ""}<p class="p-sub">Waiting for others</p>${tally}</div>`);
+    } else if (!room.rbuzz?.[clue.key]?.[clue.roundKey]?.[net.uid]) {
+      stage(`${head}<button class="buzzer ready racer" id="buzzBtn" data-key="${esc(clue.key)}" data-round="${esc(clue.roundKey)}"><b>Buzz</b></button>${tally}`);
     } else {
       sendFor = "answerForm";
-      const fresh = stage(`${head}<form id="answerForm" class="phone-form" data-key="${esc(clue.key)}" data-round="${esc(clue.roundKey)}">
+      const fresh = stage(`${head}<p class="place" id="place"></p><form id="answerForm" class="phone-form" data-key="${esc(clue.key)}" data-round="${esc(clue.roundKey)}">
         <input id="answer" class="big-input answer-input" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Your guess" aria-label="Your guess">
       </form>${tally}`);
+      const times = room.rbuzz[clue.key][clue.roundKey];
+      $("#place").textContent = `You buzzed ${ordinal(Object.values(times).filter((t) => t < times[net.uid]).length + 1)}`;
       if (fresh) { guard(); $("#answer").focus(); buzzMs(60); }
     }
     $("#tally").textContent = `${Object.keys(clue.answered || {}).length} of ${Number(clue.total)} answered`;
@@ -348,12 +353,12 @@
   });
   // pointerdown, not click: the buzzer should fire the instant a thumb lands.
   async function buzz(button) {
-    const key = button.dataset.key;
-    if (button.disabled || tried.has(key)) return;
-    tried.add(key);
+    const { key, round } = button.dataset, id = round ? `${key}/${round}` : key; // Race: one buzz per guess round
+    if (button.disabled || tried.has(id)) return;
+    tried.add(id);
     button.disabled = true;
     buzzMs(60);
-    try { await net.set(path(`/buzz/${key}/${net.uid}`), net.TIME); }
+    try { await net.set(path(round ? `/rbuzz/${key}/${round}/${net.uid}` : `/buzz/${key}/${net.uid}`), net.TIME); }
     catch (e) { console.warn("Buzz:", e?.message || e); } // someone else was first, or buzzers closed
     render();
   }

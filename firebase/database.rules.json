@@ -25,7 +25,7 @@
           "$key": {
             "$round": {
               "$uid": {
-                ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').exists() && root.child('rooms').child($code).child('view/clue/phase').val() === 'guessing' && root.child('rooms').child($code).child('view/clue/key').val() === $key && root.child('rooms').child($code).child('view/clue/roundKey').val() === $round",
+                ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').exists() && root.child('rooms').child($code).child('view/clue/phase').val() === 'guessing' && root.child('rooms').child($code).child('view/clue/key').val() === $key && root.child('rooms').child($code).child('view/clue/roundKey').val() === $round && root.child('rooms').child($code).child('rbuzz').child($key).child($round).child(auth.uid).exists()",
                 ".validate": "newData.hasChildren(['text', 'at'])",
                 "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
                 "at": { ".validate": "newData.val() === now" },
@@ -80,6 +80,16 @@
             "$uid": {
               ".write": "auth != null && auth.uid === $uid && !data.parent().exists() && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('view/buzzKey').val() === $key && root.child('rooms').child($code).child('view/clue/phase').val() === 'open' && !root.child('rooms').child($code).child('view/outSlots').child(root.child('rooms').child($code).child('players').child(auth.uid).child('slot').val()).exists()",
               ".validate": "newData.val() === now"
+            }
+          }
+        },
+        "rbuzz": {
+          "$key": {
+            "$round": {
+              "$uid": {
+                ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms').child($code).child('players').child(auth.uid).child('slot').exists() && root.child('rooms').child($code).child('view/clue/phase').val() === 'guessing' && root.child('rooms').child($code).child('view/clue/key').val() === $key && root.child('rooms').child($code).child('view/clue/roundKey').val() === $round",
+                ".validate": "newData.val() === now"
+              }
             }
           }
         },

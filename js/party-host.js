@@ -205,7 +205,7 @@ window.PartyHost = (app) => {
     Object.assign(o, { key: app.uid(), phase: "open", clueEnd: Date.now() + ms, left: null, who: null, text: null, verdict: null });
   }
   const isRace = () => st().mode === "race";
-  const race = PartyRace({ app, roster: () => roster(), redraw, setResult: (r) => { result = r; } });
+  const race = PartyRace({ app, roster: () => roster(), buzzes: () => room?.rbuzz, redraw, setResult: (r) => { result = r; } });
   function startClue() {
     const o = app.ui.open;
     result = null;

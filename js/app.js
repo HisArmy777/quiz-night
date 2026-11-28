@@ -46,8 +46,8 @@
     },
     {
       id: "race", name: "Race", phones: true,
-      blurb: "No buzzer: everyone types at once. One guess each per round, up to 3 rounds of 20 seconds. The first correct guess wins the points (full, then half, then a quarter) and picks next. Needs internet.",
-      hint: (t) => `${t.name} picked. First correct guess wins.`,
+      blurb: "Everyone can buzz, then type. One guess each per round, up to 3 rounds of 20 seconds. The earliest buzzer with a right answer wins the points (full, then half, then a quarter) and picks next. Needs internet.",
+      hint: (t) => `${t.name} picked. Buzz, then type: earliest right buzzer wins.`,
       nextTurn: ({ correctId, current }) => correctId || current,
     },
   ];
@@ -458,7 +458,7 @@
     $("#doneBtn").innerHTML = back ? "Back to board <kbd>B / Enter</kbd>" : "Back to board";
     const team = turnTeam();
     $("#clueTurn").textContent = team && !ui.open.wasUsed ? mode().hint(team) : "";
-    $("#keysHint").textContent = ui.open.race ? (ui.revealed ? "Tap a check or a cross to change a call" : "First correct guess wins. Close guesses wait for your call.") : ui.revealed
+    $("#keysHint").textContent = ui.open.race ? (ui.revealed ? "Tap a check or a cross to change a call" : "Earliest right buzzer wins. Close guesses wait for your call.") : ui.revealed
       ? "Tap a check or a cross for each team, or press 1 to 9 (Shift for wrong)"
       : peek ? "Only this screen shows the answer. Press Space to reveal it on the TV." : "Press Space to reveal the answer";
     renderAward();
