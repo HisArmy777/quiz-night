@@ -46,6 +46,18 @@
     </div>
   </section>
 
+  <!-- PARTY: HOW MANY PLAYERS -->
+  <section id="screen-split" class="screen">
+    <div class="panel wide">
+      <button class="link back" data-go="modes">← Back</button>
+      <h2>How many players?</h2>
+      <div id="countChips" class="chips count-chips"></div>
+      <button class="btn" id="keepTeams" hidden></button>
+      <h3 id="splitTitle" class="split-title" hidden>Pick your teams</h3>
+      <div id="splitList" class="split-list"></div>
+    </div>
+  </section>
+
   <!-- LIBRARY -->
   <section id="screen-library" class="screen">
     <button class="info-btn" data-info aria-label="How to play on your TV">i</button>
@@ -112,6 +124,33 @@
     </div>
   </section>
 
+  <!-- PARTY: LOBBY -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby">
+      <div class="lobby-top host-only">
+        <button class="link back" data-go="library">← Pick a different game</button>
+        <button class="btn small" id="lobbyTv">Open TV window</button>
+      </div>
+      <p class="eyebrow center" id="lobbyGame"></p>
+      <h2 class="lobby-title">Join on your phone</h2>
+      <p id="lobbyStatus" class="lobby-status" aria-live="polite"></p>
+      <div class="row center host-only"><button class="btn" id="lobbyRetry" hidden>Try again</button></div>
+      <div id="lobbyJoin" class="lobby-join" hidden>
+        <div id="lobbyQr" class="lobby-qr" role="img" aria-label="QR code to join"></div>
+        <div class="lobby-code-box">
+          <p class="muted">Room code</p>
+          <p id="lobbyCode" class="lobby-code"></p>
+          <p class="muted">Scan the code, or open</p>
+          <a id="lobbyUrl" class="lobby-url" target="_blank" rel="noopener"></a>
+        </div>
+      </div>
+      <p id="lobbyCount" class="lobby-count"></p>
+      <p id="lobbyWaiting" class="muted center"></p>
+      <div id="lobbyTeams" class="lobby-teams"></div>
+      <div class="row center host-only"><button class="btn primary big" id="lobbyStart" disabled>Start</button></div>
+    </div>
+  </section>
+
   <!-- BOARD -->
   <section id="screen-board" class="screen">
     <div id="board" class="board" aria-label="Question board"></div>
@@ -154,6 +193,10 @@
     </div>
     <p id="clueQuestion" class="clue-question"></p>
     <div class="clue-foot">
+      <div id="buzzBox" class="buzz-box" hidden>
+        <div id="buzzLine" class="buzz-line" aria-live="assertive"></div>
+        <button class="link host-only" id="buzzReset" hidden>Reset buzzers</button>
+      </div>
       <p id="clueAnswer" class="clue-answer" hidden></p>
       <p id="clueTurn" class="clue-turn"></p>
       <button class="btn primary big host-only" id="revealBtn">Reveal answer</button>
@@ -214,6 +257,10 @@
 </div>
 
 <script src="games/library.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/party-net.js"></script>
+<script src="js/vendor/qrcode.js"></script>
+<script src="js/party-host.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

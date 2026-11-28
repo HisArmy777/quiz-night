@@ -39,6 +39,12 @@
       hint: (t) => `${t.name}'s question.`,
       nextTurn: ({ current, teams }) => { const i = teams.findIndex((t) => t.id === current); return teams[(i + 1) % teams.length]?.id; },
     },
+    {
+      id: "party", name: "Party (phones join)",
+      blurb: "Everyone joins on their phone with a code. First to buzz answers, and whoever gets it right picks next. Needs internet.",
+      hint: (t) => `${t.name} picks. First to buzz answers.`,
+      nextTurn: ({ correctId, current }) => correctId || current,
+    },
   ];
 
   /* ---------- Content: games + category bank ---------- */
@@ -106,22 +112,29 @@
   if (!state || !Array.isArray(state.teams)) state = { screen: "title", teams: defaultTeams(), game: null };
   if (!MODES.some((m) => m.id === state.mode)) state.mode = "classic";
   // Live UI that both windows need to agree on (not saved).
-  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null };
+  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, buzz: [] };
   let tvOpen = false;
   const undoStack = [];
+  const isParty = () => state.mode === "party";
+  const party = window.PartyHost({
+    state: () => state, ui, IS_TV, esc, uid,
+    ask: (...a) => ask(...a), go: (s) => go(s), save: () => save(), sync: () => sync(), checkpoint: () => checkpoint(),
+    score: (t) => score(t), preFinalScore: (t) => preFinalScore(t), playedCount: () => playedCount(),
+    renderScores: () => renderScores(), openWheel: () => openWheel(),
+  });
 
   function save() {
     if (IS_TV) return;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
     sync();
   }
-  function sync() { if (chan && !IS_TV) chan.postMessage({ state, ui }); }
+  function sync() { if (IS_TV) return; chan?.postMessage({ state, ui }); party.publish(); }
   function checkpoint() { undoStack.push(JSON.stringify(state)); if (undoStack.length > 60) undoStack.shift(); }
   function undo() {
     const prev = undoStack.pop();
     if (!prev) return;
-    const screen = state.screen;
-    state = JSON.parse(prev); state.screen = screen;
+    const screen = state.screen, room = state.party;
+    state = JSON.parse(prev); state.screen = screen; state.party = room;
     save(); renderScores(); go(screen);
   }
   const g = () => state.game;
@@ -165,21 +178,22 @@
   }
 
   /* ---------- Navigation ---------- */
-  const PRE_GAME = ["title", "modes", "library", "builder"];
+  const PRE_GAME = ["title", "modes", "split", "library", "builder"];
   function go(screen) {
     if (!g() && !PRE_GAME.includes(screen)) screen = "library";
     state.screen = screen;
     $$(".screen").forEach((s) => s.classList.toggle("on", s.id === "screen-" + screen));
-    $("#topbar").hidden = PRE_GAME.includes(screen) || screen === "teams";
+    $("#topbar").hidden = PRE_GAME.includes(screen) || screen === "teams" || screen === "lobby";
     $("#scoreboard").hidden = !["board", "final"].includes(screen);
     $("#gameTitle").textContent = g()?.title || "";
     $("#navBoard").hidden = screen === "board";
     $("#navFinal").hidden = screen === "final" || screen === "end";
     $("#boardLeft").textContent = "";
     document.title = g() && !PRE_GAME.includes(screen) ? g().title + " · Quiz Night" : "Quiz Night";
-    ({ modes: renderModes, library: renderLibrary, builder: renderBuilder, teams: renderTeams, board: renderBoard, final: renderFinal, end: renderEnd })[screen]?.();
+    ({ modes: renderModes, split: party.renderSplit, library: renderLibrary, builder: renderBuilder, teams: renderTeams, lobby: party.renderLobby, board: renderBoard, final: renderFinal, end: renderEnd })[screen]?.();
     renderScores();
     save();
+    party.onScreen(screen);
   }
 
   /* ---------- Modes ---------- */
@@ -189,6 +203,16 @@
         <span class="mode-name">${esc(m.name)}</span>
         <span class="mode-blurb">${esc(m.blurb)}</span>
       </button>`).join("");
+  }
+
+  // Party mode builds its own teams; leaving it brings back the teams used by the other modes.
+  async function chooseMode(id) {
+    if (id !== "party" && state.teamsBackup) {
+      if (g() && playedCount() > 0 && !(await ask("Switching modes ends the party game in progress. Continue?", { ok: "Switch" }))) return;
+      checkpoint(); state.teams = state.teamsBackup; delete state.teamsBackup; state.game = null; state.turn = null;
+    }
+    state.mode = id;
+    go(id === "party" ? "split" : "library");
   }
 
   /* ---------- Library ---------- */
@@ -227,7 +251,7 @@
     state.game = boardFromGame(game);
     state.turn = null;
     state.teams.forEach((t) => (t.adjust = 0));
-    go("teams");
+    go(isParty() ? "lobby" : "teams");
   }
 
   /* ---------- Build my own ---------- */
@@ -350,6 +374,7 @@
   function renderScores(bumpId) {
     const showTurn = state.screen === "board" && g();
     const turnId = turnTeam()?.id;
+    $("#scoreboard").classList.toggle("many", state.teams.length > 6);
     $("#scoreboard").innerHTML = state.teams.map((t) => {
       const s = score(t), isTurn = showTurn && t.id === turnId;
       return `<div class="score${t.id === bumpId ? " bump" : ""}${isTurn ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}"${isTurn ? ' aria-current="true"' : ""}>
@@ -363,7 +388,8 @@
   /* ---------- Clue ---------- */
   function openClue(c, i) {
     const clue = g().categories[c].clues[i];
-    ui.open = { c, i, wasUsed: clue.used, lastCorrect: null };
+    ui.open = { c, i, wasUsed: clue.used, lastCorrect: null, key: uid() };
+    ui.buzz = [];
     ui.revealed = false;
     ui.clueEnd = Date.now() + 30000;
     showClue(); sync();
@@ -371,6 +397,7 @@
   }
   // Draws the clue screen from ui (used by both windows).
   function showClue() {
+    party.renderBuzz();
     if (!ui.open || !g()) { $("#clueModal").hidden = true; clearInterval(clueTimer); return; }
     const cat = g().categories[ui.open.c], clue = cat.clues[ui.open.i];
     const peek = !IS_TV && tvOpen && !ui.revealed;
@@ -409,6 +436,7 @@
   }
   function renderAward() {
     const clue = g().categories[ui.open.c].clues[ui.open.i], turnId = turnTeam()?.id;
+    $("#awardRows").classList.toggle("many", state.teams.length > 6);
     $("#awardRows").innerHTML = state.teams.map((t) => {
       const m = clue.marks?.[t.id] || 0;
       return `<div class="award${t.id === turnId && !ui.open.wasUsed ? " turn" : ""}" style="--c:${esc(t.color)}" data-id="${esc(t.id)}">
@@ -494,7 +522,7 @@
       });
       if (bad) { $("#wagerMsg").textContent = bad; save(); return; }
     }
-    if (step === "reset") { checkpoint(); f.wagers = {}; f.results = {}; step = "category"; renderScores(); }
+    if (step === "reset") { checkpoint(); f.wagers = {}; f.results = {}; step = "category"; renderScores(); if (isParty()) party.clearWagers(); }
     if (step === "finish") { go("end"); return; }
     f.step = step; renderFinal(); save();
   }
@@ -535,7 +563,7 @@
   // TV side: mirror whatever the host sends.
   function applyRemote(msg) {
     state = msg.state; Object.assign(ui, msg.ui);
-    const screen = ["board", "final", "end"].includes(state.screen) && g() ? state.screen : "title";
+    const screen = ["lobby", "board", "final", "end"].includes(state.screen) && g() ? state.screen : "title";
     go(screen);
     showClue();
     showWheel();
@@ -568,7 +596,7 @@
     if (goBtn) { go(goBtn.dataset.go); return; }
 
     const modeBtn = t.closest("[data-mode]");
-    if (modeBtn) { state.mode = modeBtn.dataset.mode; go("library"); return; }
+    if (modeBtn) { chooseMode(modeBtn.dataset.mode); return; }
 
     const game = t.closest("[data-game]");
     if (game) { startGame(GAMES[+game.dataset.game]); return; }
@@ -643,6 +671,7 @@
   $("#undoBtn").addEventListener("click", undo);
   $("#fsBtn").addEventListener("click", toggleFullscreen);
   $("#tvBtn").addEventListener("click", openTv);
+  $("#lobbyTv").addEventListener("click", openTv);
   $("#revealBtn").addEventListener("click", reveal);
   $("#closeClueBtn").addEventListener("click", closeClue);
   $("#doneBtn").addEventListener("click", closeClue);
