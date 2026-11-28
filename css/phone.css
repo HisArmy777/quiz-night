@@ -134,3 +134,11 @@ body.phone.tinted { background: var(--team); color: var(--team-ink); }
 .ranks li span { min-width: 0; overflow-wrap: anywhere; }
 
 @media (max-height: 640px) { .buzzer { min-height: 55vh; } .phone-logo { font-size: 3rem; } }
+
+/* ---------- Accidental-tap protection ---------- */
+.shield { position: fixed; inset: 0; z-index: 30; touch-action: none; }
+.send-top {
+  flex: none; min-width: 7rem; min-height: 3.4rem; padding: 0 1.3rem; border: 3px solid #fff; border-radius: 999px;
+  background: var(--sun); color: var(--ink); font-size: 1.4rem; font-weight: 800; box-shadow: 0 4px 0 var(--sun-deep);
+}
+.send-top:disabled { background: var(--rule); color: var(--ink-soft); box-shadow: none; }

@@ -12,6 +12,8 @@
   const buzzMs = (p) => navigator.vibrate && navigator.userActivation?.hasBeenActive !== false && navigator.vibrate(p);
   let net = null, off = null, titleOff = null, titleFor = "", code = "", room = null, picking = false;
   let html = "", seenResult, sent = {}, finalSent = "", deadline = 0, resultTimer = null;
+  let sendFor = "", bandHtml = "", guardTimer = null;
+  const tried = new Set(); // one buzz per round, however many taps
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch {}
 
@@ -105,7 +107,29 @@
     showResult(key);
     $("#band").hidden = v.status === "lobby";
     if (v.status === "lobby") return lobbyScreen(key, team);
-    $("#band").innerHTML = `<div><strong>${esc(team.name)}</strong><span>${esc(me().name)}</span>${v.turn === key ? '<span class="band-turn">Your turn</span>' : ""}</div><span class="band-score">${Number(team.score) || 0}</span>`;
+    sendFor = "";
+    drawPlay(slot, key, team, v);
+    paintBand(key, team, v);
+  }
+  // While there's an answer to type, Send lives in the top band: nowhere near where the buzzer was.
+  function paintBand(key, team, v) {
+    const right = sendFor ? `<button class="send-top" id="sendTop" type="submit" form="${sendFor}" disabled>Send</button>` : `<span class="band-score">${Number(team.score) || 0}</span>`;
+    const next = `<div><strong>${esc(team.name)}</strong><span>${esc(me().name)}</span>${v.turn === key ? '<span class="band-turn">Your turn</span>' : ""}</div>${right}`;
+    if (next !== bandHtml) { bandHtml = next; $("#band").innerHTML = next; }
+    syncSend();
+  }
+  // Send wakes up only once something real is typed.
+  function syncSend() {
+    const button = $("#sendTop");
+    if (button) button.disabled = !$(`#${button.getAttribute("form")} input`)?.value.trim();
+  }
+  // Swallows leftover taps while a new answer box animates in.
+  function guard() {
+    clearTimeout(guardTimer); $("#shield").hidden = false;
+    guardTimer = setTimeout(() => { $("#shield").hidden = true; }, 800);
+  }
+
+  function drawPlay(slot, key, team, v) {
     if (v.status === "ended") return endScreen(key, team);
     if (v.finalStep === "wager") return wagerScreen(key, team);
     if (v.finalStep === "question") return finalScreen(key);
@@ -156,15 +180,15 @@
     if (clue.phase !== "closed" && whoUid === net.uid) {
       deadline = clue.who === net.uid && clue.answerUntil ? clue.answerUntil : (first?.[1] || net.now()) + TYPE;
       if (clue.phase === "judging" || sent[clue.key] !== undefined) {
-        return stage(`${label}<div class="p-center"><p class="p-sub">You answered</p><p class="said">${sent[clue.key] ? esc(sent[clue.key]) : "Nothing typed"}</p><p class="p-sub">The host is checking.</p></div>`);
+        return stage(`${label}<div class="p-center"><h2 class="p-title">Answer sent</h2><p class="said">${sent[clue.key] ? esc(sent[clue.key]) : "Nothing typed"}</p><p class="p-sub">The host is checking.</p></div>`);
       }
+      sendFor = "answerForm";
       const fresh = stage(`<p class="first">You're first!</p><div class="burst" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="--c:${TeamColors.nth(i)};--x:${Math.round(Math.cos(i / 14 * 6.28) * 170)}px;--y:${Math.round(Math.sin(i / 14 * 6.28) * 90) - 20}px"></i>`).join("")}</div>
         <p class="seconds" id="seconds"></p><div class="timebar"><i id="timefill"></i></div>
         <form id="answerForm" class="phone-form" data-key="${esc(clue.key)}">
           <input id="answer" class="big-input answer-input" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Your answer" aria-label="Your answer">
-          <button class="btn primary big" type="submit">Send</button>
         </form>`);
-      if (fresh) { $("#answer").focus(); buzzMs([80, 60, 140]); }
+      if (fresh) { guard(); $("#answer").focus(); buzzMs([80, 60, 140]); }
       return tick();
     }
     if (clue.phase !== "closed" && whoUid) {
@@ -193,10 +217,10 @@
 
   function finalScreen(key) {
     const by = view().finalSent?.[key];
+    sendFor = "finalForm";
     stage(`<h2 class="p-title">Your final answer</h2><p class="p-sub">The question is on the big screen.</p>
       <form id="finalForm" class="phone-form">
         <input id="final" class="big-input answer-input" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Your answer" aria-label="Final answer">
-        <button class="btn primary big" type="submit">Send</button>
       </form>
       <p class="p-sub" id="finalNote"></p>`);
     $("#finalNote").textContent = finalSent ? `Sent: ${finalSent}. You can still change it.` : by ? `Sent by ${by}. You can replace it.` : "One answer per team.";
@@ -276,11 +300,13 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "slider") $("#wager").value = e.target.value;
     if (e.target.id === "wager") $("#slider").value = e.target.value;
+    syncSend();
   });
   // pointerdown, not click: the buzzer should fire the instant a thumb lands.
   async function buzz(button) {
     const key = button.dataset.key;
-    if (button.disabled) return;
+    if (button.disabled || tried.has(key)) return;
+    tried.add(key);
     button.disabled = true;
     buzzMs(60);
     try { await net.set(path(`/buzz/${key}/${net.uid}`), net.TIME); }
@@ -304,7 +330,7 @@
     if (!["answerForm", "wagerForm", "finalForm"].includes(form)) return;
     e.preventDefault();
     const key = myKey();
-    if (form === "answerForm") return send(e.target.dataset.key, $("#answer").value);
+    if (form === "answerForm") return $("#answer").value.trim() ? send(e.target.dataset.key, $("#answer").value) : undefined;
     if (form === "wagerForm") {
       const max = Number(view().teams[key].max) || 0, amount = Math.floor(Number($("#wager").value));
       if (!Number.isFinite(amount) || amount < 0 || amount > max) return ($("#wagerNote").textContent = `Choose from 0 to ${max}.`);
