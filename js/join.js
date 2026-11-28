@@ -135,7 +135,7 @@
     if (v.finalStep === "question") return finalScreen(key);
     if (v.finalStep) return stage(`<div class="p-center"><h2 class="p-title">Look at the big screen</h2><p class="p-sub">Final round</p></div>`);
     if (v.clue) return clueScreen(slot, v.clue);
-    stage(`<button class="buzzer locked" disabled><b>Buzz</b><small>Waiting for the next question</small></button>`);
+    stage(`<button class="buzzer locked" disabled><b>${v.mode === "race" ? "Race" : "Buzz"}</b><small>Waiting for the next question</small></button>`);
   }
 
   function teamScreen(slot) {
@@ -168,7 +168,47 @@
     </div>`);
   }
 
+  // Race: everyone types at once, one guess per round.
+  function raceScreen(clue) {
+    const label = `<p class="clue-label">${esc(clue.label)}</p>`;
+    if (clue.phase === "read") {
+      stage(`${label}<button class="buzzer locked" disabled><b id="count"></b><small>Read the question</small></button>`);
+      return tick();
+    }
+    if (clue.phase === "closed") {
+      const w = clue.winner, t = w && view().teams[w.team];
+      return stage(`${label}<div class="p-center">${w
+        ? `<p class="winner-banner" style="${colorVars(t?.color || "#52607a")}"><b>${esc(w.name)}</b> got it<small>${esc(t?.name || "")} +${Number(w.points)}</small></p>`
+        : `<h2 class="p-title">${clue.over ? "Nobody got it" : "The host is checking"}</h2>`}<p class="p-sub">Watch the big screen.</p></div>`);
+    }
+    const id = `${clue.key}/${clue.roundKey}`, mine = sent[id];
+    const tally = `<p class="tally" id="tally"></p>`;
+    const head = `${label}<p class="guess-no">Guess ${Number(clue.round)} of 3</p><div class="timebar"><i id="timefill"></i></div><p class="seconds" id="seconds"></p>`;
+    deadline = clue.endsAt;
+    if (mine !== undefined || clue.answered?.[net.uid]) {
+      stage(`${head}<div class="p-center"><h2 class="p-title">Answer sent</h2>${mine ? `<p class="said">${esc(mine)}</p>` : ""}<p class="p-sub">Waiting for others</p>${tally}</div>`);
+    } else {
+      sendFor = "answerForm";
+      const fresh = stage(`${head}<form id="answerForm" class="phone-form" data-key="${esc(clue.key)}" data-round="${esc(clue.roundKey)}">
+        <input id="answer" class="big-input answer-input" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Your guess" aria-label="Your guess">
+      </form>${tally}`);
+      if (fresh) { guard(); $("#answer").focus(); buzzMs(60); }
+    }
+    $("#tally").textContent = `${Object.keys(clue.answered || {}).length} of ${Number(clue.total)} answered`;
+    tick();
+  }
+  async function sendGuess(key, round, text) {
+    const id = `${key}/${round}`;
+    if (sent[id] !== undefined || !text.trim()) return;
+    sent[id] = text.trim().slice(0, 60);
+    $("#answer")?.blur();
+    render();
+    try { await net.set(`answers/${code}/race/${key}/${round}/${net.uid}`, { text: sent[id], at: net.TIME }); }
+    catch (e) { console.warn("Guess:", e?.message || e); notice("That guess didn't count. The round may have ended."); }
+  }
+
   function clueScreen(slot, clue) {
+    if (view().mode === "race") return raceScreen(clue);
     const label = `<p class="clue-label">${esc(clue.label)}</p>`;
     const out = view().outSlots?.[slot];
     const first = buzzes(clue.key)[0];
@@ -252,7 +292,11 @@
     const clue = room && view().clue;
     if (!clue) return;
     if (clue.phase === "read" && $("#count")) $("#count").textContent = Math.max(1, Math.ceil((clue.readUntil - net.now()) / 1000));
-    if ($("#timefill")) {
+    if ($("#timefill") && view().mode === "race") { // the shared 20s guess round: nothing is sent for you
+      const left = Math.max(0, deadline - net.now());
+      $("#timefill").style.transform = `scaleX(${Math.min(1, left / 20000)})`;
+      $("#seconds").textContent = `${Math.ceil(left / 1000)} seconds`;
+    } else if ($("#timefill")) {
       const left = Math.max(0, deadline - net.now());
       $("#timefill").style.transform = `scaleX(${Math.min(1, left / TYPE)})`;
       $("#seconds").textContent = `${Math.ceil(left / 1000)} seconds`;
@@ -330,6 +374,7 @@
     if (!["answerForm", "wagerForm", "finalForm"].includes(form)) return;
     e.preventDefault();
     const key = myKey();
+    if (form === "answerForm" && e.target.dataset.round) return sendGuess(e.target.dataset.key, e.target.dataset.round, $("#answer").value);
     if (form === "answerForm") return $("#answer").value.trim() ? send(e.target.dataset.key, $("#answer").value) : undefined;
     if (form === "wagerForm") {
       const max = Number(view().teams[key].max) || 0, amount = Math.floor(Number($("#wager").value));

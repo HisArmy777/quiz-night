@@ -39,9 +39,15 @@
       nextTurn: ({ current, teams }) => { const i = teams.findIndex((t) => t.id === current); return teams[(i + 1) % teams.length]?.id; },
     },
     {
-      id: "party", name: "Party (phones join)",
+      id: "party", name: "Party (phones join)", phones: true,
       blurb: "Everyone joins on their phone with a code. First to buzz answers, and whoever gets it right picks next. Needs internet.",
       hint: (t) => `${t.name} picks. First to buzz types an answer.`,
+      nextTurn: ({ correctId, current }) => correctId || current,
+    },
+    {
+      id: "race", name: "Race", phones: true,
+      blurb: "No buzzer: everyone types at once. One guess each per round, up to 3 rounds of 20 seconds. The first correct guess wins the points (full, then half, then a quarter) and picks next. Needs internet.",
+      hint: (t) => `${t.name} picked. First correct guess wins.`,
       nextTurn: ({ correctId, current }) => correctId || current,
     },
   ];
@@ -116,13 +122,13 @@
   const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, finalAnswers: {}, pick: null };
   let tvOpen = false;
   const undoStack = [];
-  const isParty = () => state.mode === "party";
+  const isParty = () => !!MODES.find((m) => m.id === state.mode)?.phones; // modes where phones join
   const party = window.PartyHost({
     state: () => state, ui, IS_TV, esc, uid,
     ask: (...a) => ask(...a), go: (s) => go(s), save: () => save(), sync: () => sync(), checkpoint: () => checkpoint(),
     score: (t) => score(t), preFinalScore: (t) => preFinalScore(t), playedCount: () => playedCount(),
     renderScores: () => renderScores(), openWheel: () => openWheel(),
-    mark: (id, v) => toggleMark(id, v), refreshClue: () => showClue(),
+    mark: (id, v) => toggleMark(id, v), refreshClue: () => showClue(), isPhones: () => isParty(), setPoints: (p) => setPoints(p),
     refreshFinal: () => { if (state.screen === "final") renderFinal(); },
     pickColor: (...a) => pickColor(...a),
   });
@@ -150,7 +156,7 @@
   function score(team) {
     let total = team.adjust || 0;
     if (!g()) return total;
-    g().categories.forEach((c) => c.clues.forEach((cl, i) => { total += (cl.marks?.[team.id] || 0) * g().values[i]; }));
+    g().categories.forEach((c) => c.clues.forEach((cl, i) => { total += (cl.marks?.[team.id] || 0) * g().values[i] + (cl.pts?.[team.id] || 0); })); // pts: Race mode awards
     const r = g().final.results?.[team.id];
     if (r) total += r * (Number(g().final.wagers?.[team.id]) || 0);
     return total;
@@ -213,12 +219,13 @@
 
   // Party mode builds its own teams; leaving it brings back the teams used by the other modes.
   async function chooseMode(id) {
-    if (id !== "party" && state.teamsBackup) {
+    const phones = !!MODES.find((m) => m.id === id)?.phones;
+    if (!phones && state.teamsBackup) {
       if (g() && playedCount() > 0 && !(await ask("Switching modes ends the party game in progress. Continue?", { ok: "Switch" }))) return;
       checkpoint(); state.teams = state.teamsBackup; delete state.teamsBackup; state.game = null; state.turn = null;
     }
     state.mode = id;
-    go(id === "party" ? "split" : "library");
+    go(phones ? "split" : "library");
   }
 
   /* ---------- Library ---------- */
@@ -445,13 +452,13 @@
     $("#clueAnswer").classList.toggle("peek", peek);
     $("#revealBtn").hidden = ui.revealed;
     $("#revealBtn").textContent = tvOpen ? "Reveal on the TV" : "Reveal answer";
-    $("#awardRows").hidden = !done;
+    $("#awardRows").hidden = !done || !!ui.open.race;
     const back = canBack();
     $("#doneBtn").classList.toggle("primary", back);
     $("#doneBtn").innerHTML = back ? "Back to board <kbd>B / Enter</kbd>" : "Back to board";
     const team = turnTeam();
     $("#clueTurn").textContent = team && !ui.open.wasUsed ? mode().hint(team) : "";
-    $("#keysHint").textContent = ui.revealed
+    $("#keysHint").textContent = ui.open.race ? (ui.revealed ? "Tap a check or a cross to change a call" : "First correct guess wins. Close guesses wait for your call.") : ui.revealed
       ? "Tap a check or a cross for each team, or press 1 to 9 (Shift for wrong)"
       : peek ? "Only this screen shows the answer. Press Space to reveal it on the TV." : "Press Space to reveal the answer";
     renderAward();
@@ -483,6 +490,13 @@
     const tick = () => {
       // Party mode: a 5s "Read" countdown, then the 30s clock, which stops while someone types.
       const o = ui.open, phase = isParty() ? o?.phase : "";
+      if (o?.race && phase !== "read") { // Race: each guess round has its own 20 seconds
+        const ms = phase === "guessing" ? Math.max(0, o.roundEnd - Date.now()) : 0;
+        bar.style.transform = `scaleX(${ms / 20000})`;
+        out.textContent = Math.ceil(ms / 1000);
+        out.classList.toggle("low", ms <= 5000);
+        return;
+      }
       if (phase === "read") {
         bar.style.transform = "scaleX(1)";
         out.textContent = `Read ${Math.max(1, Math.ceil((o.readUntil - Date.now()) / 1000))}`;
@@ -520,6 +534,14 @@
     else if (ui.open.lastCorrect === teamId) ui.open.lastCorrect = state.teams.find((t) => clue.marks[t.id] === 1)?.id || null;
     if (isParty()) party.onMark(teamId, clue.marks[teamId]);
     save(); showClue(); renderScores(teamId);
+  }
+  // Race mode sets the open clue's points per team (they may be half values or penalties).
+  function setPoints(points) {
+    const clue = g().categories[ui.open.c].clues[ui.open.i];
+    if (JSON.stringify(clue.pts || {}) !== JSON.stringify(points)) checkpoint();
+    const scored = Object.keys(points).find((id) => points[id] > 0);
+    clue.pts = points; clue.used = true;
+    save(); renderScores(scored);
   }
   function reveal() { if (!ui.open) return; ui.revealed = true; if (isParty()) party.onReveal(); showClue(); sync(); $("#doneBtn").focus(); }
   function closeClue() {
@@ -808,7 +830,7 @@
       // 1-9 = that team got it right, Shift+1-9 = wrong
       const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || "");
       const team = m && state.teams[Number(m[1]) - 1];
-      if (team && !typing) toggleMark(team.id, e.shiftKey ? -1 : 1);
+      if (team && !typing && !ui.open.race) toggleMark(team.id, e.shiftKey ? -1 : 1);
     }
   });
 

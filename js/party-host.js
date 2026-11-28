@@ -13,7 +13,7 @@ window.PartyHost = (app) => {
   const $ = (s) => document.querySelector(s);
   const esc = app.esc;
   const st = () => app.state();
-  const isParty = () => st().mode === "party";
+  const isParty = () => app.isPhones(); // Party and Race share the room, lobby and final round
   const path = (p = "") => `rooms/${st().party.code}${p}`;
   let net = null, offs = [], room = null, answers = null, watching = "", connecting = false;
   let lastView = "", lastTitle = "", seenWagers = {}, count = 0, drawn = "", rulesOld = false, result = null;
@@ -163,8 +163,8 @@ window.PartyHost = (app) => {
     if (applyColors(people)) changed = true;
     setStatus("ready");
     if (changed) { app.renderScores(); app.save(); }
-    onBuzz(people);
-    onAnswer();
+    if (app.ui.open?.race) race.onData(answers);
+    else { onBuzz(people); onAnswer(); }
     onWagers();
     onFinalAnswers(people);
     publish();
@@ -204,9 +204,12 @@ window.PartyHost = (app) => {
   function openRound(o, ms) {
     Object.assign(o, { key: app.uid(), phase: "open", clueEnd: Date.now() + ms, left: null, who: null, text: null, verdict: null });
   }
+  const isRace = () => st().mode === "race";
+  const race = PartyRace({ app, roster: () => roster(), redraw, setResult: (r) => { result = r; } });
   function startClue() {
     const o = app.ui.open;
     result = null;
+    if (isRace()) return race.start();
     if (o.wasUsed) { Object.assign(o, { phase: "closed", left: 0, out: [] }); return; }
     const now = Date.now();
     Object.assign(o, { phase: "read", key: app.uid(), readUntil: now + READ, clueEnd: now + READ + CLUE, out: [], who: null, judged: null, last: null });
@@ -219,6 +222,7 @@ window.PartyHost = (app) => {
   function tick() {
     const o = app.ui.open;
     if (app.IS_TV || !isParty() || !o?.phase) return;
+    if (o.race) return race.tick();
     const now = Date.now();
     if (o.phase === "read" && now >= o.readUntil) { o.phase = "open"; redraw(); }
     else if (o.phase === "open" && now >= o.clueEnd) { o.phase = "closed"; o.left = 0; redraw(); }
@@ -278,6 +282,7 @@ window.PartyHost = (app) => {
   function onReveal() {
     const o = app.ui.open;
     if (!o?.phase) return;
+    if (o.race) return race.onReveal();
     if (o.phase === "open") o.left = Math.max(0, o.clueEnd - Date.now());
     if (o.phase === "read") o.left = CLUE;
     o.phase = "closed";
@@ -293,7 +298,10 @@ window.PartyHost = (app) => {
   function renderBuzz() {
     const box = $("#buzzBox"), o = app.ui.open;
     box.hidden = !isParty() || !o?.phase;
+    $("#autoToggle").hidden = !!o?.race;
+    box.classList.toggle("racing", !!o?.race);
     if (box.hidden) return;
+    if (o.race) { $("#buzzReset").hidden = true; return race.render(); }
     const t = o.who && teamOf(o.who.key), solo = t?.size === 1;
     const banner = (words) => `<span class="buzz-first" style="--c:${esc(t.color)};--ink-on:${TeamColors.textOn(t.color)}"><strong>${esc(o.who.name)}</strong> ${words}${solo ? "" : ` for ${esc(t.name)}`}</span>`;
     const typed = (text) => (!app.IS_TV || app.ui.revealed ? `<p class="typed">${text ? `“${esc(text)}”` : "No answer typed"}</p>` : "");
@@ -361,12 +369,14 @@ window.PartyHost = (app) => {
     const inFinal = s.screen === "final" && g;
     const onClue = o?.phase && g && s.screen === "board";
     const view = {
-      status, teams, title: g?.title || "", turn: (s.turn && s.teams.find((t) => t.id === s.turn)?.key) || "",
-      buzzKey: onClue && ["open", "answering", "judging"].includes(o.phase) ? o.key : "",
+      status, mode: s.mode, teams, title: g?.title || "", turn: (s.turn && s.teams.find((t) => t.id === s.turn)?.key) || "",
+      buzzKey: onClue && !o.race && ["open", "answering", "judging"].includes(o.phase) ? o.key : "",
       finalStep: inFinal ? g.final.step : "",
       finalCategory: inFinal ? g.final.category : "",
     };
-    if (onClue) {
+    if (onClue && o.race) {
+      view.clue = { label: `${g.categories[o.c].name} for ${g.values[o.i]}`, ...race.view(net ? Math.round((net.now() - Date.now()) / 250) * 250 : 0) };
+    } else if (onClue) {
       const offset = net ? Math.round((net.now() - Date.now()) / 250) * 250 : 0;
       view.clue = { label: `${g.categories[o.c].name} for ${g.values[o.i]}`, phase: o.phase, key: o.key, readUntil: o.readUntil || 0, endsAt: (o.clueEnd || 0) + offset, answerUntil: (o.answerUntil || 0) + offset };
       view.clue.readUntil += offset;
@@ -406,6 +416,10 @@ window.PartyHost = (app) => {
     $("#lobbyJoin").hidden = !ready;
     $("#lobbyGame").textContent = s.game?.title || "";
     $("#autoAward").checked = s.autoAward !== false;
+    $("#raceFull").checked = !!s.raceFull;
+    $("#raceMinus").checked = !!s.raceMinus;
+    $("#autoAward").parentElement.hidden = isRace();
+    $("#raceFull").parentElement.hidden = $("#raceMinus").parentElement.hidden = !isRace();
     if (ready && drawn !== p.url) {
       const qr = qrcode(0, "M"); qr.addData(p.url); qr.make();
       $("#lobbyQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
@@ -473,6 +487,8 @@ window.PartyHost = (app) => {
       if (k) { kick(k.dataset.kick); return; }
       const col = t.closest("[data-color-team]");
       if (col) { pickColor(col.dataset.colorTeam); return; }
+      const call = t.closest("[data-rule]");
+      if (call && app.ui.open?.race) { const [id, how] = call.dataset.rule.split("|"); race.rule(id, how); return; }
       const j = t.closest("[data-judge]");
       if (j && app.ui.open?.who) { app.mark(app.ui.open.who.teamId, +j.dataset.judge); return; }
       if (t.closest("[data-undo]") && app.ui.open?.judged) { const { teamId, right } = app.ui.open.judged; app.mark(teamId, right ? 1 : -1); return; }
@@ -485,6 +501,7 @@ window.PartyHost = (app) => {
     document.addEventListener("change", (e) => {
       if (e.target.dataset.move && e.target.value) move(e.target.dataset.move, e.target.value);
       if (e.target.id === "autoAward") { st().autoAward = e.target.checked; app.save(); }
+      if (e.target.id === "raceFull" || e.target.id === "raceMinus") { st()[e.target.id] = e.target.checked; app.save(); }
     });
     document.addEventListener("input", (e) => {
       const key = e.target.dataset?.team;
