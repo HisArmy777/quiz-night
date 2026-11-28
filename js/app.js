@@ -113,7 +113,7 @@
   // Teams saved with the old colors move to the shared palette.
   [state.teams, state.teamsBackup].forEach((list) => list?.forEach((t, i) => { if (!TeamColors.byHex(t.color)) t.color = TeamColors.nth(i); }));
   // Live UI that both windows need to agree on (not saved).
-  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, finalAnswers: {} };
+  const ui = { open: null, revealed: false, clueEnd: 0, finalEnd: 0, wheel: null, party: null, finalAnswers: {}, pick: null };
   let tvOpen = false;
   const undoStack = [];
   const isParty = () => state.mode === "party";
@@ -193,6 +193,8 @@
     $("#navBoard").hidden = screen === "board";
     $("#navFinal").hidden = screen === "final" || screen === "end";
     $("#boardLeft").textContent = "";
+    $("#randomBtn").hidden = screen !== "board";
+    if (screen !== "board" && !IS_TV) ui.pick = null;
     document.title = g() && !PRE_GAME.includes(screen) ? g().title + " · Quiz Night" : "Quiz Night";
     ({ modes: renderModes, split: party.renderSplit, library: renderLibrary, builder: renderBuilder, teams: renderTeams, lobby: party.renderLobby, board: renderBoard, final: renderFinal, end: renderEnd })[screen]?.();
     renderScores();
@@ -370,9 +372,37 @@
       html += `<button class="tile${used ? " used" : ""}" data-c="${ci}" data-i="${i}" aria-label="${esc(c.name)} for ${v}${used ? ", played" : ""}">${v}</button>`;
     }));
     b.innerHTML = html;
+    glowPick();
     const total = g().categories.length * g().values.length, left = total - playedCount();
+    $("#randomBtn").disabled = !left || !!ui.pick;
     $("#cleared").hidden = left > 0;
     $("#boardLeft").textContent = left ? `${turnTeam()?.name || ""} picks next. ${left} question${left === 1 ? "" : "s"} left.` : "Board cleared";
+  }
+
+  /* ---------- Random pick: a short shuffle across the unplayed tiles, then open one ---------- */
+  function glowPick() {
+    $$(".tile").forEach((t) => t.classList.toggle("pick-glow", !!ui.pick && +t.dataset.c === ui.pick.c && +t.dataset.i === ui.pick.i));
+  }
+  function randomPick() {
+    if (ui.pick || ui.open || state.screen !== "board" || !g()) return;
+    const left = [];
+    g().categories.forEach((c, ci) => c.clues.forEach((x, i) => { if (!x.used) left.push({ c: ci, i }); }));
+    if (!left.length) return;
+    const chosen = left[Math.floor(Math.random() * left.length)];
+    if (reducedMotion()) { openClue(chosen.c, chosen.i); return; }
+    // Steps slow down and add up to about 1.5 seconds; the last one lands on the chosen tile.
+    const waits = [70, 70, 80, 80, 90, 100, 110, 130, 150, 170, 200, 250];
+    let step = 0, last = null;
+    const next = () => {
+      if (state.screen !== "board" || ui.open) { ui.pick = null; glowPick(); sync(); return; }
+      if (step === waits.length) { ui.pick = null; openClue(chosen.c, chosen.i); return; }
+      const others = left.filter((x) => x !== last);
+      last = step === waits.length - 1 || !others.length ? chosen : others[Math.floor(Math.random() * others.length)];
+      ui.pick = { c: last.c, i: last.i };
+      $("#randomBtn").disabled = true; glowPick(); sync();
+      setTimeout(next, waits[step++]);
+    };
+    next();
   }
 
   /* ---------- Scoreboard ---------- */
@@ -679,7 +709,7 @@
     if (unpick) { build.picks = build.picks.filter((x) => x !== unpick.dataset.unpick); renderBankList(); renderPicks(); return; }
 
     const tile = t.closest(".tile");
-    if (tile) { openClue(+tile.dataset.c, +tile.dataset.i); return; }
+    if (tile) { if (!ui.pick) openClue(+tile.dataset.c, +tile.dataset.i); return; }
 
     const mark = t.closest("[data-mark]");
     if (mark) { toggleMark(mark.closest("[data-id]").dataset.id, +mark.dataset.mark); return; }
@@ -733,6 +763,7 @@
   $("#wheelSkip").addEventListener("click", () => { state.turn = state.teams[0]?.id; startPlaying(); });
   $("#wheelPlay").addEventListener("click", startPlaying);
   $("#undoBtn").addEventListener("click", undo);
+  $("#randomBtn").addEventListener("click", randomPick);
   $("#fsBtn").addEventListener("click", toggleFullscreen);
   $("#tvBtn").addEventListener("click", openTv);
   $("#lobbyTv").addEventListener("click", openTv);
@@ -769,6 +800,7 @@
       if (ui.open) closeClue(); else go("board");
       return;
     }
+    if (!ui.open && e.key.toLowerCase() === "r" && !typing && !e.ctrlKey && !e.metaKey) { randomPick(); return; }
     if (!ui.open) return;
     if (e.key === "Escape") closeClue();
     else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); reveal(); }
