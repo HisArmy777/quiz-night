@@ -68,7 +68,7 @@ window.PartyHost = (app) => {
   function drop() {
     const code = st().party?.code;
     off?.(); off = null; room = null; watching = ""; lastView = ""; seenWagers = {}; drawn = "";
-    if (net && code) { net.remove(`rooms/${code}`).catch(() => {}); net.remove(`roomIndex/${code}`).catch(() => {}); }
+    if (net && code) net.remove(`rooms/${code}`).catch(() => {});
   }
 
   /* ---------- Room ---------- */
@@ -96,22 +96,24 @@ window.PartyHost = (app) => {
       try {
         const view = buildView("lobby");
         await net.set(`rooms/${code}`, { meta: { host: net.uid, created: net.TIME, slots }, view });
-        await net.set(`roomIndex/${code}`, { t: net.TIME });
         p.code = code; lastView = JSON.stringify(view);
-        app.save(); cleanOld();
+        app.save(); cleanOld(code);
         return;
       } catch (e) { error = e; }
     }
     throw error;
   }
-  // Rooms older than a day are deleted by whoever hosts next (see the database rules).
-  async function cleanOld() {
-    try {
-      for (const code of await net.staleRooms(25 * 3600 * 1000)) {
-        await net.remove(`rooms/${code}`).catch(() => {});
-        await net.remove(`roomIndex/${code}`).catch(() => {});
-      }
-    } catch (e) { console.warn("Old room cleanup skipped:", e?.message || e); }
+  // This laptop remembers the rooms it made and deletes any that are a day old.
+  async function cleanOld(newCode) {
+    const KEY = "quiznight.rooms", keep = [];
+    let made = [];
+    try { made = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+    for (const r of made) {
+      if (Date.now() - r.at < 24 * 3600 * 1000) keep.push(r);
+      else net.remove(`rooms/${r.code}`).catch(() => {}); // a refusal means it is already gone
+    }
+    keep.push({ code: newCode, at: Date.now() });
+    try { localStorage.setItem(KEY, JSON.stringify(keep)); } catch {}
   }
   function listen(code) {
     off?.(); watching = code; lastView = "";

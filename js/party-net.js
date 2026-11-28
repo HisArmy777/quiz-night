@@ -1,6 +1,6 @@
 /* Shared realtime layer for party games (host and phones). Loads Firebase only when asked,
  * so the rest of the game stays fully offline.
- * PartyNet.connect(appName) -> { uid, TIME, now(), set, update, remove, watch, staleRooms }
+ * PartyNet.connect(appName) -> { uid, TIME, now(), set, update, remove, watch }
  * Paths are plain strings ("rooms/ABCD/view"). */
 window.PartyNet = (() => {
   const SDK = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
@@ -38,10 +38,6 @@ window.PartyNet = (() => {
         const ref = db.ref(path), fn = (s) => cb(s.val());
         ref.on("value", fn, onError);
         return () => ref.off("value", fn);
-      },
-      async staleRooms(age) {
-        const s = await db.ref("roomIndex").orderByChild("t").endAt(Date.now() + offset - age).limitToFirst(20).once("value");
-        return Object.keys(s.val() || {});
       },
     };
   }
