@@ -260,8 +260,10 @@ kbd { display: inline-block; padding: .05em .5em; border-radius: 6px; background
 @media (max-width: 760px) { .nav kbd, .clue-actions kbd, .final-actions kbd { display: none; } }
 
 /* ---------- Race on the host and TV ---------- */
-.buzz-box.racing { align-self: stretch; min-height: 0; }
-.racing .buzz-line { width: 100%; gap: .5rem; }
+.buzz-box.racing, .clue-main > .buzz-box.racing { align-self: stretch; flex: 0 1 auto; min-height: 0; }
+.racing .buzz-line { display: flex; flex-direction: column; align-items: center; flex: 0 1 auto; min-height: 0; width: 100%; gap: .5rem; }
+.racing .guess-list { flex: 0 1 auto; min-height: 2.6rem; }
+.racing .buzz-line > :not(.guess-list) { flex: none; }
 .race-round { font-size: clamp(1.2rem, 3.5vh, 2rem); color: #fff; }
 .race-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; }
 .race-chip { display: inline-block; padding: .15em .8em; border-radius: 999px; border: 2px solid #fff; background: var(--c); color: var(--ink-on); font-weight: 800; }
