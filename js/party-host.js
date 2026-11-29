@@ -419,7 +419,8 @@ window.PartyHost = (app) => {
     $("#raceFull").checked = !!s.raceFull;
     $("#raceMinus").checked = !!s.raceMinus;
     $("#autoAward").parentElement.hidden = isRace();
-    $("#raceFull").parentElement.hidden = $("#raceMinus").parentElement.hidden = !isRace();
+    $("#raceAll").checked = s.raceAll !== false;
+    ["#raceAll", "#raceFull", "#raceMinus"].forEach((id) => { $(id).parentElement.hidden = !isRace(); });
     if (ready && drawn !== p.url) {
       const qr = qrcode(0, "M"); qr.addData(p.url); qr.make();
       $("#lobbyQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
@@ -501,7 +502,7 @@ window.PartyHost = (app) => {
     document.addEventListener("change", (e) => {
       if (e.target.dataset.move && e.target.value) move(e.target.dataset.move, e.target.value);
       if (e.target.id === "autoAward") { st().autoAward = e.target.checked; app.save(); }
-      if (e.target.id === "raceFull" || e.target.id === "raceMinus") { st()[e.target.id] = e.target.checked; app.save(); }
+      if (["raceAll", "raceFull", "raceMinus"].includes(e.target.id)) { st()[e.target.id] = e.target.checked; app.save(); }
     });
     document.addEventListener("input", (e) => {
       const key = e.target.dataset?.team;

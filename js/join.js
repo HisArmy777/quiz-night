@@ -177,9 +177,11 @@
       return tick();
     }
     if (clue.phase === "closed") {
-      const w = clue.winner, t = w && view().teams[w.team];
-      return stage(`${label}<div class="p-center">${w
-        ? `<p class="winner-banner" style="${colorVars(t?.color || "#52607a")}"><b>${esc(w.name)}</b> got it<small>${esc(t?.name || "")} +${Number(w.points)}</small></p>`
+      const winners = Object.values(clue.winners || {}), colorOf = (w) => colorVars(view().teams[w.team]?.color || "#52607a");
+      const mine = winners.find((w) => w.uid === net.uid), top = mine || winners[0];
+      return stage(`${label}<div class="p-center">${top
+        ? `<p class="winner-banner" style="${colorOf(top)}"><b>${mine ? `+${Number(mine.points)}` : esc(top.name)}</b>${mine ? "You got it" : "got it"}<small>${esc(view().teams[top.team]?.name || "")}${mine ? "" : ` +${Number(top.points)}`}</small></p>
+          ${winners.length > 1 ? `<ol class="ranks">${winners.map((w) => `<li style="${colorOf(w)}"${w === mine ? ' class="mine"' : ""}><span>${esc(w.name)}</span><span>+${Number(w.points)}</span></li>`).join("")}</ol>` : ""}`
         : `<h2 class="p-title">${clue.over ? "Nobody got it" : "The host is checking"}</h2>`}<p class="p-sub">Watch the big screen.</p></div>`);
     }
     const id = `${clue.key}/${clue.roundKey}`, mine = sent[id];
@@ -283,12 +285,14 @@
     if (seenResult === undefined) { seenResult = n; return; } // don't replay on rejoin
     if (n === seenResult) return;
     seenResult = n;
-    if (!r || r.team !== key) return;
+    // Race can award several teams at once (r.teams); Party judges one team (r.team).
+    const mine = r?.teams ? (r.teams[key] ? { right: true, points: r.teams[key] } : null) : r?.team === key ? r : null;
+    if (!mine) return;
     const el = $("#result");
-    el.className = `result${r.right ? "" : " wrong"}`;
-    el.innerHTML = `<b>${r.right ? "✓" : "✕"}</b><strong>${r.right ? "Correct!" : "Not quite"}</strong><span>${r.points > 0 ? "+" : "−"}${Math.abs(r.points)}</span>`;
+    el.className = `result${mine.right ? "" : " wrong"}`;
+    el.innerHTML = `<b>${mine.right ? "✓" : "✕"}</b><strong>${mine.right ? "Correct!" : "Not quite"}</strong><span>${mine.points > 0 ? "+" : "−"}${Math.abs(mine.points)}</span>`;
     el.hidden = false;
-    buzzMs(r.right ? [90, 50, 90, 50, 200] : [350]);
+    buzzMs(mine.right ? [90, 50, 90, 50, 200] : [350]);
     clearTimeout(resultTimer); resultTimer = setTimeout(() => { el.hidden = true; }, 2200);
   }
 
