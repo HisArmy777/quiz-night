@@ -23,6 +23,12 @@ window.GAME_FILES = [
   "throwback.js", "throwback-2.js", "throwback-3.js", "throwback-4.js",
   "medical-and-emt.js", "medical-and-emt-2.js", "medical-and-emt-3.js", "medical-and-emt-4.js",
   "christmas.js", "christmas-2.js",
+  "mythology.js", "books-and-authors.js", "art-and-artists.js", "word-play.js", "world-languages.js",
+  "math-and-logic.js", "us-civics.js", "crime-and-detectives.js", "cars-and-motors.js", "aviation.js",
+  "computers-and-tech.js", "business-and-money.js", "fashion-and-style.js", "home-improvement.js", "gardening.js",
+  "camping-and-outdoors.js", "board-games-and-puzzles.js", "magic-and-circus.js", "pirates-and-treasure.js", "comic-books.js",
+  "architecture.js", "weddings-and-parties.js", "farming.js", "trains-and-ships.js", "military.js",
+  "theater-and-dance.js", "dogs-and-cats.js", "fitness-and-wellness.js", "travel.js", "time-and-calendars.js",
 ];
 
 // Extra category bank files (paths from the site root). Each calls QuizBank.category / QuizBank.final.
