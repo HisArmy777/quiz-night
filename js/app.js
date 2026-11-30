@@ -68,6 +68,7 @@
   function buildBank() {
     BANK = []; FINALS = [];
     GAMES.forEach((game) => {
+      if (game.personal) return; // made about one person, so never mixed into other games
       const theme = themeOf(game);
       (game.categories || []).forEach((c) => BANK.push({ id: `${game.title}/${c.name}`, name: c.name, theme, clues: c.clues, from: game.title }));
       if (game.final) FINALS.push({ id: `${game.title}/final`, theme, ...game.final });

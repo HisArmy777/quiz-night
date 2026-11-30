@@ -23,6 +23,7 @@ window.GAME_FILES = [
   "throwback.js", "throwback-2.js", "throwback-3.js", "throwback-4.js",
   "medical-and-emt.js", "medical-and-emt-2.js", "medical-and-emt-3.js", "medical-and-emt-4.js",
   "christmas.js", "christmas-2.js",
+  "leias-birthday.js",
   "mythology.js", "books-and-authors.js", "art-and-artists.js", "word-play.js", "world-languages.js",
   "math-and-logic.js", "us-civics.js", "crime-and-detectives.js", "cars-and-motors.js", "aviation.js",
   "computers-and-tech.js", "business-and-money.js", "fashion-and-style.js", "home-improvement.js", "gardening.js",
