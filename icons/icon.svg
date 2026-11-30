@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- a game-board tile with a Q whose tail is a buzz-in bolt -->
+  <rect x="16" y="36" width="480" height="460" rx="108" fill="#1a2f9e"/>
+  <rect x="16" y="16" width="480" height="444" rx="108" fill="#2747d6"/>
+  <circle cx="236" cy="240" r="122" fill="none" stroke="#1a2f9e" stroke-width="76"/>
+  <circle cx="236" cy="224" r="122" fill="none" stroke="#ffc93c" stroke-width="76"/>
+  <path d="M284 204 L426 291 L361 307 L430 408 L270 319 L333 299 Z" fill="#1a2f9e" stroke="#1a2f9e" stroke-width="36" stroke-linejoin="round" transform="translate(0 10)"/>
+  <path d="M284 204 L426 291 L361 307 L430 408 L270 319 L333 299 Z" fill="#ffffff" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"/>
+</svg>
